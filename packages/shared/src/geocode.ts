@@ -7,6 +7,7 @@ import zipCentroids from "./zip-centroids.json" with { type: "json" };
 // common path is zero-network.
 
 const CENSUS_ONELINE = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress";
+const NOMINATIM = "https://nominatim.openstreetmap.org/search";
 const centroids = zipCentroids as unknown as Record<string, [number, number]>;
 
 export const LatLngInputSchema = z.object({ lat: z.number(), lng: z.number() });
@@ -26,7 +27,7 @@ export type LocationInput = z.infer<typeof LocationInputSchema>;
 export interface ResolvedLocation {
   lat: number;
   lng: number;
-  source: "latlng" | "zip_centroid" | "census_oneline";
+  source: "latlng" | "zip_centroid" | "census_oneline" | "nominatim";
   rawInput: LocationInput;
 }
 
@@ -47,6 +48,24 @@ async function resolveCensusOneLine(address: string): Promise<{ lat: number; lng
   return { lat: match.coordinates.y, lng: match.coordinates.x };
 }
 
+// Nominatim (OSM) as fallback for city-level lookups that Census refuses.
+// Census wants a full street address; Nominatim handles "City, ST" cleanly.
+// 1 req/sec courtesy limit per their usage policy — fine for intake volume.
+async function resolveNominatim(q: string): Promise<{ lat: number; lng: number } | null> {
+  const url = `${NOMINATIM}?q=${encodeURIComponent(q)}&format=json&limit=1&countrycodes=us`;
+  const res = await fetch(url, {
+    headers: { "User-Agent": "Triaggent/0.4 (triage intake geocoding)" },
+  });
+  if (!res.ok) return null;
+  const arr = (await res.json()) as Array<{ lat: string; lon: string }>;
+  const first = arr[0];
+  if (!first) return null;
+  const lat = parseFloat(first.lat);
+  const lng = parseFloat(first.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return { lat, lng };
+}
+
 export async function resolveLocation(input: LocationInput): Promise<ResolvedLocation | null> {
   if ("lat" in input && "lng" in input) {
     return { lat: input.lat, lng: input.lng, source: "latlng", rawInput: input };
@@ -56,11 +75,15 @@ export async function resolveLocation(input: LocationInput): Promise<ResolvedLoc
   }
   if ("address" in input) {
     const c = await resolveCensusOneLine(input.address);
-    return c ? { ...c, source: "census_oneline", rawInput: input } : null;
+    if (c) return { ...c, source: "census_oneline", rawInput: input };
+    const n = await resolveNominatim(`${input.address}, USA`);
+    return n ? { ...n, source: "nominatim", rawInput: input } : null;
   }
   if ("city" in input && "state" in input) {
-    const c = await resolveCensusOneLine(`${input.city}, ${input.state}`);
-    return c ? { ...c, source: "census_oneline", rawInput: input } : null;
+    // Nominatim handles "City, ST" directly; skip Census which needs street.
+    const q = `${input.city}, ${input.state}, USA`;
+    const n = await resolveNominatim(q);
+    return n ? { ...n, source: "nominatim", rawInput: input } : null;
   }
   return null;
 }
