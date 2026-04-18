@@ -67,6 +67,7 @@ export function IntakeForm() {
   const [inhalation, setInhalation] = useState(false);
   const [comorbidities, setComorbidities] = useState<Set<string>>(new Set());
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const onTurnstile = useCallback((t: string) => setTurnstileToken(t), []);
 
   function toggleComorb(v: string) {
@@ -159,6 +160,10 @@ export function IntakeForm() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
+      // Burn the Turnstile token + request a fresh one — CF tokens are
+      // single-use and subsequent submits would 401 with the same token.
+      setTurnstileToken(null);
+      setTurnstileResetKey((k) => k + 1);
     }
   }
 
@@ -345,7 +350,11 @@ export function IntakeForm() {
 
         {TURNSTILE_SITE_KEY && (
           <div className="rounded-md border border-slate-100 bg-slate-50/50 p-3">
-            <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} onToken={onTurnstile} />
+            <TurnstileWidget
+              siteKey={TURNSTILE_SITE_KEY}
+              onToken={onTurnstile}
+              resetKey={turnstileResetKey}
+            />
           </div>
         )}
 
