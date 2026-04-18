@@ -18,7 +18,7 @@ const { projectId, orgId } = JSON.parse(readFileSync(PROJECT_FILE, "utf8")) as {
 const VARS: Array<{ key: string; value: string; type: "plain" | "encrypted" }> = [
   { key: "NEXT_PUBLIC_SUPABASE_URL", value: process.env.NEXT_PUBLIC_SUPABASE_URL!, type: "plain" },
   { key: "NEXT_PUBLIC_SUPABASE_ANON_KEY", value: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, type: "plain" },
-  { key: "NEXT_PUBLIC_BURNROUTE_API", value: process.env.NEXT_PUBLIC_BURNROUTE_API!, type: "plain" },
+  { key: "NEXT_PUBLIC_TRIAGGENT_API", value: process.env.NEXT_PUBLIC_TRIAGGENT_API!, type: "plain" },
   { key: "SUPABASE_SERVICE_ROLE_KEY", value: process.env.SUPABASE_SERVICE_ROLE_KEY!, type: "encrypted" },
   { key: "SUPABASE_DB_URL", value: process.env.SUPABASE_DB_URL!, type: "encrypted" },
   { key: "ANTHROPIC_API_KEY", value: process.env.ANTHROPIC_API_KEY!, type: "encrypted" },

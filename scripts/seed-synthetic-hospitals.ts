@@ -1,7 +1,7 @@
 import { config } from "dotenv";
 import { resolve } from "node:path";
 config({ path: resolve(process.cwd(), "../.env.local") });
-import { supabaseService } from "@burnroute/shared";
+import { supabaseService } from "@triaggent/shared";
 
 // Synthetic hospital seed — demo stand-in for the NIRD import pending real CSV.
 // All records marked verified_source='synthetic' so they can be purged with a single query.

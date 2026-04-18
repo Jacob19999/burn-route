@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { CaseInputSchema } from "@burnroute/shared";
-import { createRoutingEngine } from "@burnroute/routing-engine";
-import { burnPack } from "@burnroute/criteria-pack-burn";
-import { supabaseCapabilityRegistry } from "@burnroute/capability-registry";
+import { CaseInputSchema } from "@triaggent/shared";
+import { createRoutingEngine } from "@triaggent/routing-engine";
+import { burnPack } from "@triaggent/criteria-pack-burn";
+import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // Mirror of services/api/src/handlers/rank.ts — same engine, same packages.
 // Lives here so the intake form can call it during dev without the AWS deploy.
-// Production path swaps this out for api.burnroute.io once Cloudflare + Lambda are up.
+// Production path swaps this out for api.triaggent.com once Cloudflare + Lambda are up.
 const engine = createRoutingEngine({
   pack: burnPack,
   registry: supabaseCapabilityRegistry(),

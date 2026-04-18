@@ -1,4 +1,4 @@
-import type { CaseInput, CapabilityTag } from "@burnroute/shared";
+import type { CaseInput, CapabilityTag } from "@triaggent/shared";
 
 // Distilled from the ABA referral criteria — see data/aba-criteria/aba_referral_criteria.md
 // for the full text that grounds the Claude reasoning pass.

@@ -20,7 +20,7 @@ importers:
 
   apps/admin:
     dependencies:
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       next:
@@ -63,21 +63,21 @@ importers:
 
   apps/web:
     dependencies:
-      '@burnroute/capability-registry':
-        specifier: workspace:*
-        version: link:../../packages/capability-registry
-      '@burnroute/criteria-pack-burn':
-        specifier: workspace:*
-        version: link:../../packages/criteria-packs/burn
-      '@burnroute/routing-engine':
-        specifier: workspace:*
-        version: link:../../packages/routing-engine
-      '@burnroute/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
       '@next/env':
         specifier: ^14.2.18
         version: 14.2.35
+      '@triaggent/capability-registry':
+        specifier: workspace:*
+        version: link:../../packages/capability-registry
+      '@triaggent/criteria-pack-burn':
+        specifier: workspace:*
+        version: link:../../packages/criteria-packs/burn
+      '@triaggent/routing-engine':
+        specifier: workspace:*
+        version: link:../../packages/routing-engine
+      '@triaggent/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       next:
         specifier: ^14.2.18
         version: 14.2.35(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -121,7 +121,7 @@ importers:
 
   infra/aws:
     dependencies:
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       aws-cdk-lib:
@@ -149,10 +149,10 @@ importers:
 
   packages/capability-registry:
     dependencies:
-      '@burnroute/routing-engine':
+      '@triaggent/routing-engine':
         specifier: workspace:*
         version: link:../routing-engine
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../shared
     devDependencies:
@@ -162,10 +162,10 @@ importers:
 
   packages/criteria-packs/burn:
     dependencies:
-      '@burnroute/routing-engine':
+      '@triaggent/routing-engine':
         specifier: workspace:*
         version: link:../../routing-engine
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../../shared
     devDependencies:
@@ -175,10 +175,10 @@ importers:
 
   packages/criteria-packs/stemi:
     dependencies:
-      '@burnroute/routing-engine':
+      '@triaggent/routing-engine':
         specifier: workspace:*
         version: link:../../routing-engine
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../../shared
     devDependencies:
@@ -188,10 +188,10 @@ importers:
 
   packages/criteria-packs/stroke:
     dependencies:
-      '@burnroute/routing-engine':
+      '@triaggent/routing-engine':
         specifier: workspace:*
         version: link:../../routing-engine
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../../shared
     devDependencies:
@@ -201,10 +201,10 @@ importers:
 
   packages/criteria-packs/trauma:
     dependencies:
-      '@burnroute/routing-engine':
+      '@triaggent/routing-engine':
         specifier: workspace:*
         version: link:../../routing-engine
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../../shared
     devDependencies:
@@ -214,7 +214,7 @@ importers:
 
   packages/routing-engine:
     dependencies:
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../shared
       zod:
@@ -243,10 +243,10 @@ importers:
 
   packages/transport:
     dependencies:
-      '@burnroute/routing-engine':
+      '@triaggent/routing-engine':
         specifier: workspace:*
         version: link:../routing-engine
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../shared
     devDependencies:
@@ -256,7 +256,7 @@ importers:
 
   packages/voice-agents:
     dependencies:
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../shared
     devDependencies:
@@ -266,7 +266,7 @@ importers:
 
   scripts:
     dependencies:
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../packages/shared
       csv-parse:
@@ -294,19 +294,19 @@ importers:
 
   services/api:
     dependencies:
-      '@burnroute/capability-registry':
+      '@triaggent/capability-registry':
         specifier: workspace:*
         version: link:../../packages/capability-registry
-      '@burnroute/criteria-pack-burn':
+      '@triaggent/criteria-pack-burn':
         specifier: workspace:*
         version: link:../../packages/criteria-packs/burn
-      '@burnroute/routing-engine':
+      '@triaggent/routing-engine':
         specifier: workspace:*
         version: link:../../packages/routing-engine
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@burnroute/transport':
+      '@triaggent/transport':
         specifier: workspace:*
         version: link:../../packages/transport
       zod:
@@ -325,13 +325,13 @@ importers:
 
   services/capacity-worker:
     dependencies:
-      '@burnroute/routing-engine':
+      '@triaggent/routing-engine':
         specifier: workspace:*
         version: link:../../packages/routing-engine
-      '@burnroute/shared':
+      '@triaggent/shared':
         specifier: workspace:*
         version: link:../../packages/shared
-      '@burnroute/voice-agents':
+      '@triaggent/voice-agents':
         specifier: workspace:*
         version: link:../../packages/voice-agents
     devDependencies:
@@ -347,12 +347,12 @@ importers:
 
   services/documents:
     dependencies:
-      '@burnroute/shared':
-        specifier: workspace:*
-        version: link:../../packages/shared
       '@react-pdf/renderer':
         specifier: ^4.1.6
         version: 4.5.1(react@18.3.1)
+      '@triaggent/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       react:
         specifier: ^18.3.1
         version: 18.3.1

@@ -5,7 +5,7 @@ config({ path: resolve(process.cwd(), "../.env.local") });
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { handler as rankHandler } from "../services/api/src/handlers/rank.js";
 
-// Three demo cases straight from BurnRoute.md L575-578.
+// Three demo cases straight from Triaggent.md L575-578.
 const CASES = [
   {
     label: "Rural severe — Montana, 25% TBSA flame, adult, healthy",

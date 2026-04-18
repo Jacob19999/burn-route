@@ -7,14 +7,14 @@ export class StorageStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
-    const kmsKey = new Key(this, "BurnRouteKmsKey", {
-      alias: "alias/burnroute",
+    const kmsKey = new Key(this, "TriaggentKmsKey", {
+      alias: "alias/triaggent",
       enableKeyRotation: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
     new Bucket(this, "VoiceBriefingsBucket", {
-      bucketName: `burnroute-voice-${this.account}-${this.region}`,
+      bucketName: `triaggent-voice-${this.account}-${this.region}`,
       encryption: BucketEncryption.KMS,
       encryptionKey: kmsKey,
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
@@ -23,7 +23,7 @@ export class StorageStack extends Stack {
     });
 
     new Bucket(this, "TransferDocsBucket", {
-      bucketName: `burnroute-docs-${this.account}-${this.region}`,
+      bucketName: `triaggent-docs-${this.account}-${this.region}`,
       encryption: BucketEncryption.KMS,
       encryptionKey: kmsKey,
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,

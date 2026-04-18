@@ -1,5 +1,5 @@
 [project]
-name = "burnroute-routing"
+name = "triaggent-routing"
 version = "0.1.0"
 description = "OSRM + HEMS air model wrapper"
 requires-python = ">=3.11"

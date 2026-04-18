@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "BurnRoute",
+  title: "Triaggent",
   description: "Autonomous burn care referral agent",
 };
 

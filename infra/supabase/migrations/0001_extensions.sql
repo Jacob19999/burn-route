@@ -1,4 +1,4 @@
--- BurnRoute base extensions
+-- Triaggent base extensions
 create extension if not exists "pgcrypto";
 create extension if not exists "postgis";
 create extension if not exists "vector";

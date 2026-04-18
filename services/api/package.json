@@ -1,5 +1,5 @@
 {
-  "name": "@burnroute/api",
+  "name": "@triaggent/api",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,11 +10,11 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@burnroute/shared": "workspace:*",
-    "@burnroute/routing-engine": "workspace:*",
-    "@burnroute/capability-registry": "workspace:*",
-    "@burnroute/criteria-pack-burn": "workspace:*",
-    "@burnroute/transport": "workspace:*",
+    "@triaggent/shared": "workspace:*",
+    "@triaggent/routing-engine": "workspace:*",
+    "@triaggent/capability-registry": "workspace:*",
+    "@triaggent/criteria-pack-burn": "workspace:*",
+    "@triaggent/transport": "workspace:*",
     "zod": "^3.24.1"
   },
   "devDependencies": {

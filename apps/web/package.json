@@ -1,5 +1,5 @@
 {
-  "name": "@burnroute/web",
+  "name": "@triaggent/web",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -11,10 +11,10 @@
     "clean": "rm -rf .next .turbo"
   },
   "dependencies": {
-    "@burnroute/shared": "workspace:*",
-    "@burnroute/routing-engine": "workspace:*",
-    "@burnroute/criteria-pack-burn": "workspace:*",
-    "@burnroute/capability-registry": "workspace:*",
+    "@triaggent/shared": "workspace:*",
+    "@triaggent/routing-engine": "workspace:*",
+    "@triaggent/criteria-pack-burn": "workspace:*",
+    "@triaggent/capability-registry": "workspace:*",
     "@next/env": "^14.2.18",
     "next": "^14.2.18",
     "react": "^18.3.1",

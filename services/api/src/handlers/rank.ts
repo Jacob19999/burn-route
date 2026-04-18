@@ -1,9 +1,9 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { randomUUID } from "node:crypto";
-import { CaseInputSchema } from "@burnroute/shared";
-import { createRoutingEngine } from "@burnroute/routing-engine";
-import { burnPack } from "@burnroute/criteria-pack-burn";
-import { supabaseCapabilityRegistry } from "@burnroute/capability-registry";
+import { CaseInputSchema } from "@triaggent/shared";
+import { createRoutingEngine } from "@triaggent/routing-engine";
+import { burnPack } from "@triaggent/criteria-pack-burn";
+import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
 import { ok, bad } from "../lib/response.js";
 
 const engine = createRoutingEngine({

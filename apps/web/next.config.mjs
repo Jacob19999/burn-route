@@ -10,10 +10,10 @@ nextEnv.loadEnvConfig(resolve(__dirname, "../.."));
 const nextConfig = {
   reactStrictMode: true,
   transpilePackages: [
-    "@burnroute/shared",
-    "@burnroute/routing-engine",
-    "@burnroute/criteria-pack-burn",
-    "@burnroute/capability-registry",
+    "@triaggent/shared",
+    "@triaggent/routing-engine",
+    "@triaggent/criteria-pack-burn",
+    "@triaggent/capability-registry",
   ],
   experimental: {
     typedRoutes: true,

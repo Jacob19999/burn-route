@@ -1,5 +1,5 @@
 {
-  "name": "@burnroute/criteria-pack-stroke",
+  "name": "@triaggent/criteria-pack-stroke",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,8 +11,8 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@burnroute/shared": "workspace:*",
-    "@burnroute/routing-engine": "workspace:*"
+    "@triaggent/shared": "workspace:*",
+    "@triaggent/routing-engine": "workspace:*"
   },
   "devDependencies": { "typescript": "^5.6.3" }
 }

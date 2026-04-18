@@ -15,7 +15,7 @@ Expected columns (at minimum — importer tolerates extras):
 Run the importer:
 
 ```bash
-pnpm -F @burnroute/scripts import:nird
+pnpm -F @triaggent/scripts import:nird
 ```
 
 Importer is at [../../scripts/import-nird.ts](../../scripts/import-nird.ts).

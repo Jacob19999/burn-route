@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  transpilePackages: ["@burnroute/shared"],
+  transpilePackages: ["@triaggent/shared"],
 };
 export default nextConfig;

@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { supabaseService } from "@burnroute/shared";
+import { supabaseService } from "@triaggent/shared";
 
 // Minimal capability-tagging pass:
 //   1. Any hospital with beds_burn > 0 → `aba_verified_burn` (rough proxy; refine with ABA directory)

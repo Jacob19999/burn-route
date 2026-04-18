@@ -55,8 +55,8 @@ export class ApiStack extends Stack {
       environment: runtimeEnv,
     });
 
-    const api = new HttpApi(this, "BurnRouteHttpApi", {
-      apiName: "burnroute-api",
+    const api = new HttpApi(this, "TriaggentHttpApi", {
+      apiName: "triaggent-api",
       corsPreflight: {
         allowOrigins: ["*"],
         allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.POST, CorsHttpMethod.OPTIONS],

@@ -9,5 +9,5 @@ const env = {
   region: process.env.CDK_DEFAULT_REGION ?? "us-east-1",
 };
 
-new StorageStack(app, "BurnRouteStorage", { env });
-new ApiStack(app, "BurnRouteApi", { env });
+new StorageStack(app, "TriaggentStorage", { env });
+new ApiStack(app, "TriaggentApi", { env });

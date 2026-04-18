@@ -1,4 +1,4 @@
-# BurnRoute Supabase
+# Triaggent Supabase
 
 Schema migrations live in `migrations/` — numerically ordered, applied in sequence.
 

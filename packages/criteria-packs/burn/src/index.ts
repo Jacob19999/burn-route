@@ -1,5 +1,5 @@
-import { CaseInputSchema, type CaseInput, type CapabilityTag } from "@burnroute/shared";
-import type { CriteriaPack, CandidateContext } from "@burnroute/routing-engine";
+import { CaseInputSchema, type CaseInput, type CapabilityTag } from "@triaggent/shared";
+import type { CriteriaPack, CandidateContext } from "@triaggent/routing-engine";
 import { evaluateCase, uniqueRequiredTags } from "./rules.js";
 import { claudeReasoningPass } from "./claude-reasoning.js";
 

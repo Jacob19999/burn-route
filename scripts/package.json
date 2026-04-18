@@ -1,5 +1,5 @@
 {
-  "name": "@burnroute/scripts",
+  "name": "@triaggent/scripts",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@burnroute/shared": "workspace:*",
+    "@triaggent/shared": "workspace:*",
     "csv-parse": "^5.6.0",
     "dotenv": "^16.4.7",
     "zod": "^3.24.1"

@@ -47,8 +47,8 @@ export function IntakeForm() {
         inhalationInjury: inhalation,
         comorbidities: [],
       };
-      const endpoint = process.env.NEXT_PUBLIC_BURNROUTE_API
-        ? `${process.env.NEXT_PUBLIC_BURNROUTE_API.replace(/\/$/, "")}/rank`
+      const endpoint = process.env.NEXT_PUBLIC_TRIAGGENT_API
+        ? `${process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")}/rank`
         : "/api/rank";
       const res = await fetch(endpoint, {
         method: "POST",

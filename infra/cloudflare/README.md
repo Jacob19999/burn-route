@@ -4,10 +4,10 @@ Cloudflare sits in front of AWS API Gateway only (not Vercel — per Vercel's ex
 
 ## Planned config (lands in Hour 17-20)
 
-- **DNS:** `api.burnroute.io` → CNAME to API Gateway HTTP API default endpoint, proxied (orange-cloud)
+- **DNS:** `api.triaggent.com` → CNAME to API Gateway HTTP API default endpoint, proxied (orange-cloud)
 - **WAF:** OWASP managed ruleset + rate limits (per-IP)
 - **Turnstile:** protects `POST /rank` public intake route
-- **Zero Trust:** admin dashboard (`admin.burnroute.io`) gated by Cloudflare Access
+- **Zero Trust:** admin dashboard (`admin.triaggent.com`) gated by Cloudflare Access
 - **TLS:** Full (strict); Cloudflare cert upstream → API Gateway
 
 ## Deploy

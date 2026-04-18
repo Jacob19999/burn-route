@@ -1,4 +1,4 @@
-import type { TransportCalculator, TransportEstimate } from "@burnroute/routing-engine";
+import type { TransportCalculator, TransportEstimate } from "@triaggent/routing-engine";
 
 // OSRM ground + HEMS air implementation lands in Hour 6-9.
 export function dualModeTransport(): TransportCalculator {

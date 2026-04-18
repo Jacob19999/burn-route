@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "csv-parse/sync";
 import "dotenv/config";
-import { supabaseService } from "@burnroute/shared";
+import { supabaseService } from "@triaggent/shared";
 
 const CSV_PATH = resolve(process.cwd(), "../data/nird-seed/nird_hospitals.csv");
 

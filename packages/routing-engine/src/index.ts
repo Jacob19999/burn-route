@@ -1,4 +1,4 @@
-import type { CaseInput, CapabilityTag, DegradationTier, RankedCandidate, RoutingRecommendation, LatLng } from "@burnroute/shared";
+import type { CaseInput, CapabilityTag, DegradationTier, RankedCandidate, RoutingRecommendation, LatLng } from "@triaggent/shared";
 
 export interface CriteriaPack<TCase = unknown> {
   readonly specialty: string;

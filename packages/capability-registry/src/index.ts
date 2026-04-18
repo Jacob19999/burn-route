@@ -1,6 +1,6 @@
-import type { CapabilityQuery, CapabilityRegistry } from "@burnroute/routing-engine";
-import type { CapabilityTag } from "@burnroute/shared";
-import { supabaseService } from "@burnroute/shared";
+import type { CapabilityQuery, CapabilityRegistry } from "@triaggent/routing-engine";
+import type { CapabilityTag } from "@triaggent/shared";
+import { supabaseService } from "@triaggent/shared";
 
 const MILES_TO_METERS = 1609.344;
 

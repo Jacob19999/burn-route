@@ -1,4 +1,4 @@
-import type { CaseInput, DegradationTier, RankedCandidate, RoutingRecommendation } from "@burnroute/shared";
+import type { CaseInput, DegradationTier, RankedCandidate, RoutingRecommendation } from "@triaggent/shared";
 import type { CandidateContext, CapabilityRegistry, CriteriaPack, RoutingEngine } from "./index.js";
 
 const DEFAULT_RADII_MILES = [100, 200, 400, 800];

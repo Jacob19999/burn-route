@@ -1,9 +1,9 @@
-import type { CaseInput } from "@burnroute/shared";
-import type { CandidateContext } from "@burnroute/routing-engine";
-import { claudeClient, CLAUDE_MODEL_FAST } from "@burnroute/shared";
+import type { CaseInput } from "@triaggent/shared";
+import type { CandidateContext } from "@triaggent/routing-engine";
+import { claudeClient, CLAUDE_MODEL_FAST } from "@triaggent/shared";
 import { ABA_CRITERIA_GROUNDING } from "./grounding.js";
 
-const SYSTEM_PROMPT = `You are the clinical reasoning module inside BurnRoute, a burn-center triage system.
+const SYSTEM_PROMPT = `You are the clinical reasoning module inside Triaggent, a burn-center triage system.
 Given a case and a list of candidate hospitals with their capability tags and distance, produce ONE concise sentence (<=40 words) per candidate explaining why this hospital is or is not a strong fit. Ground your reasoning in the ABA referral criteria below. Be clinical, not marketing. Do not recommend outside the candidate set.
 
 ABA GROUNDING CONTEXT

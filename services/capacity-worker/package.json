@@ -1,5 +1,5 @@
 {
-  "name": "@burnroute/capacity-worker",
+  "name": "@triaggent/capacity-worker",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -9,9 +9,9 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@burnroute/shared": "workspace:*",
-    "@burnroute/routing-engine": "workspace:*",
-    "@burnroute/voice-agents": "workspace:*"
+    "@triaggent/shared": "workspace:*",
+    "@triaggent/routing-engine": "workspace:*",
+    "@triaggent/voice-agents": "workspace:*"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.146",

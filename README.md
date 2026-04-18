@@ -1,8 +1,8 @@
-# BurnRoute
+# Triaggent
 
 Autonomous AI referral agent for acute burn care. Built for the O1 Summit 2026 HealthTech track.
 
-See [BurnRoute.md](./BurnRoute.md) for the full spec and 24-hour roadmap.
+See [Triaggent.md](./Triaggent.md) for the full spec and 24-hour roadmap.
 
 ## Monorepo Layout
 
