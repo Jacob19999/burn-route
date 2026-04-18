@@ -34,6 +34,18 @@ interface RoutingRecommendation {
 const MECHANISMS = ["flame", "scald", "chemical", "electrical", "contact", "inhalation", "other"] as const;
 type LocationMode = "zip" | "city" | "address";
 
+// Short comorbidity checklist per MD L86 ("any relevant comorbidities from
+// a short checklist"). Labels map directly to the tags the burn pack and
+// Claude reasoning already understand.
+const COMORBIDITIES: Array<{ value: string; label: string }> = [
+  { value: "diabetes", label: "Diabetes" },
+  { value: "cardiac", label: "Cardiac disease" },
+  { value: "renal", label: "CKD / renal insufficiency" },
+  { value: "immunosuppression", label: "Immunosuppression" },
+  { value: "pregnancy", label: "Pregnancy" },
+  { value: "anticoagulation", label: "Anticoagulation" },
+];
+
 export function IntakeForm() {
   const [mode, setMode] = useState<LocationMode>("zip");
   const [zip, setZip] = useState("");
@@ -45,6 +57,15 @@ export function IntakeForm() {
   const [tbsa, setTbsa] = useState("");
   const [mechanism, setMechanism] = useState<(typeof MECHANISMS)[number]>("flame");
   const [inhalation, setInhalation] = useState(false);
+  const [comorbidities, setComorbidities] = useState<Set<string>>(new Set());
+
+  function toggleComorb(v: string) {
+    setComorbidities((prev) => {
+      const next = new Set(prev);
+      if (next.has(v)) next.delete(v); else next.add(v);
+      return next;
+    });
+  }
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +89,7 @@ export function IntakeForm() {
         tbsaPercent: Number(tbsa),
         mechanism,
         inhalationInjury: inhalation,
-        comorbidities: [],
+        comorbidities: Array.from(comorbidities),
       };
       const endpoint = process.env.NEXT_PUBLIC_TRIAGGENT_API
         ? `${process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")}/rank`
@@ -234,6 +255,23 @@ export function IntakeForm() {
           />
           <span>Inhalation injury suspected or confirmed</span>
         </label>
+
+        <fieldset className="grid gap-2 text-sm">
+          <legend className="font-medium text-slate-700">Comorbidities (check all that apply)</legend>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+            {COMORBIDITIES.map((c) => (
+              <label key={c.value} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={comorbidities.has(c.value)}
+                  onChange={() => toggleComorb(c.value)}
+                  className="h-4 w-4 rounded border-slate-300 text-burn-500 focus:ring-burn-500"
+                />
+                <span>{c.label}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
         <div className="flex items-center justify-between pt-2">
           <p className="text-xs text-slate-400">Tab to navigate · Enter to submit</p>

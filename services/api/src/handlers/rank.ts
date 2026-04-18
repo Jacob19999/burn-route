@@ -50,6 +50,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   if (!resolved) return bad(422, "could not resolve patient location", { input: parsed.data.patientLocation });
 
   const caseId = randomUUID();
+  const ip = event.headers?.["x-forwarded-for"]?.split(",")[0]?.trim() ?? event.requestContext.http.sourceIp;
+  const userAgent = event.headers?.["user-agent"];
   logger.appendKeys({ caseId });
   logger.info("rank_request", { mechanism: parsed.data.mechanism, tbsa: parsed.data.tbsaPercent, age: parsed.data.ageYears });
   try {
@@ -71,9 +73,15 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       };
     });
 
-    // Persist case row per MD L226 ("every case logged to Supabase"). Fire-and-forget:
-    // a Supabase hiccup should never break the rank response during an emergency.
-    persistCase({ caseId, input: parsed.data, resolved, recommendation }).catch((e) => logger.warn("persist_case_failed", { err: String(e) }));
+    // Persist case row + audit_log before responding. Two single-row inserts;
+    // in practice this adds <100ms and guarantees the audit trail even if
+    // Lambda freezes the container on response. A Supabase hiccup is
+    // caught and logged, never raised to the caller.
+    try {
+      await persistCase({ caseId, input: parsed.data, resolved, recommendation, ip, userAgent });
+    } catch (e) {
+      logger.warn("persist_case_failed", { err: String(e) });
+    }
 
     logger.info("rank_response", { tier: recommendation.tier, candidates: enriched.length });
     return ok({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source } });
@@ -81,7 +89,11 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     // Tier D: pipeline failure — serve edge-cached static list.
     logger.error("rank_pipeline_failed", { err: err instanceof Error ? err.message : String(err) });
     const rec = await engine.fallback("registry_failure", caseId);
-    persistCase({ caseId, input: parsed.data, resolved, recommendation: rec }).catch((e) => logger.warn("persist_case_failed", { err: String(e) }));
+    try {
+      await persistCase({ caseId, input: parsed.data, resolved, recommendation: rec, ip, userAgent });
+    } catch (e) {
+      logger.warn("persist_case_failed_tierD", { err: String(e) });
+    }
     return ok({ ...rec, candidates: rec.candidates.map((c) => ({ ...c, capacityAvailable: "unknown", callToConfirm: true })), error: err instanceof Error ? err.message : String(err) });
   }
 };
@@ -91,9 +103,12 @@ async function persistCase(args: {
   input: import("@triaggent/shared").CaseInput;
   resolved: { lat: number; lng: number };
   recommendation: import("@triaggent/shared").RoutingRecommendation;
+  ip?: string;
+  userAgent?: string;
 }): Promise<void> {
   const topId = args.recommendation.candidates[0]?.hospitalId ?? null;
-  await supabaseService().from("cases").upsert({
+  const db = supabaseService();
+  await db.from("cases").upsert({
     id: args.caseId,
     age_years: args.input.ageYears,
     weight_kg: args.input.weightKg ?? null,
@@ -106,5 +121,23 @@ async function persistCase(args: {
     degradation_tier: args.recommendation.tier,
     recommended_hospital_id: topId,
     status: "routed",
+  });
+  // Append an audit_log row so the Vanta "every recommendation served" claim
+  // maps to an actual database row, not just CloudWatch.
+  await db.from("audit_log").insert({
+    case_id: args.caseId,
+    actor: "system:rank_handler",
+    action: "rank_served",
+    payload: {
+      tier: args.recommendation.tier,
+      candidates: args.recommendation.candidates.map((c) => ({
+        hospital_id: c.hospitalId,
+        transport_minutes: c.transportMinutes,
+        transport_mode: c.transportMode,
+      })),
+      comorbidities: args.input.comorbidities,
+    },
+    ip_address: args.ip ?? null,
+    user_agent: args.userAgent ?? null,
   });
 }

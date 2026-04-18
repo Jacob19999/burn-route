@@ -69,23 +69,46 @@ export async function POST(req: Request) {
       } catch { /* Clerk hiccup — run as single-session */ }
     }
 
-    // Persist case row per MD L226. Fire-and-forget so a DB hiccup never blocks the response.
+    // Persist case row + audit_log entry per MD L226 + Vanta posture (every
+    // recommendation served). Fire-and-forget so DB hiccups don't block the
+    // emergency response.
     const caseId = recommendation.caseId;
-    supabaseService().from("cases").upsert({
-      id: caseId,
-      created_by: physicianId,
-      age_years: parsed.data.ageYears,
-      weight_kg: parsed.data.weightKg ?? null,
-      tbsa_percent: parsed.data.tbsaPercent,
-      mechanism: parsed.data.mechanism,
-      inhalation_injury: parsed.data.inhalationInjury,
-      comorbidities: parsed.data.comorbidities,
-      notes: parsed.data.notes ?? null,
-      patient_location: `SRID=4326;POINT(${resolved.lng} ${resolved.lat})`,
-      degradation_tier: recommendation.tier,
-      recommended_hospital_id: recommendation.candidates[0]?.hospitalId ?? null,
-      status: "routed",
-    }).then(() => {}, () => {});
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+    const userAgent = req.headers.get("user-agent") ?? null;
+    (async () => {
+      const db = supabaseService();
+      await db.from("cases").upsert({
+        id: caseId,
+        created_by: physicianId,
+        age_years: parsed.data.ageYears,
+        weight_kg: parsed.data.weightKg ?? null,
+        tbsa_percent: parsed.data.tbsaPercent,
+        mechanism: parsed.data.mechanism,
+        inhalation_injury: parsed.data.inhalationInjury,
+        comorbidities: parsed.data.comorbidities,
+        notes: parsed.data.notes ?? null,
+        patient_location: `SRID=4326;POINT(${resolved.lng} ${resolved.lat})`,
+        degradation_tier: recommendation.tier,
+        recommended_hospital_id: recommendation.candidates[0]?.hospitalId ?? null,
+        status: "routed",
+      });
+      await db.from("audit_log").insert({
+        case_id: caseId,
+        actor: physicianId ? `clerk:${physicianId}` : "system:rank_handler",
+        action: "rank_served",
+        payload: {
+          tier: recommendation.tier,
+          candidates: recommendation.candidates.map((c) => ({
+            hospital_id: c.hospitalId,
+            transport_minutes: c.transportMinutes,
+            transport_mode: c.transportMode,
+          })),
+          comorbidities: parsed.data.comorbidities,
+        },
+        ip_address: ip,
+        user_agent: userAgent,
+      });
+    })().catch(() => {});
 
     return NextResponse.json({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source }, physicianId });
   } catch (err) {
