@@ -1,8 +1,9 @@
 import { Stack, type StackProps, Duration, CfnOutput } from "aws-cdk-lib";
 import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
 import { Runtime, Architecture } from "aws-cdk-lib/aws-lambda";
-import { HttpApi, HttpMethod, CorsHttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
+import { HttpApi, HttpMethod, CorsHttpMethod, DomainName, ApiMapping } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
 import type { Construct } from "constructs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,5 +78,21 @@ export class ApiStack extends Stack {
     });
 
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
+
+    // Custom domain api.triaggent.com with ACM cert (validated out of band).
+    // Cloudflare sits in front; CF CNAME api → regionalDomainName output below.
+    const certArn = process.env.TRIAGGENT_API_CERT_ARN;
+    if (certArn) {
+      const cert = Certificate.fromCertificateArn(this, "ApiCert", certArn);
+      const customDomain = new DomainName(this, "ApiCustomDomain", {
+        domainName: "api.triaggent.com",
+        certificate: cert,
+      });
+      new ApiMapping(this, "ApiMapping", {
+        api,
+        domainName: customDomain,
+      });
+      new CfnOutput(this, "CustomDomainTarget", { value: customDomain.regionalDomainName });
+    }
   }
 }
