@@ -35,15 +35,40 @@ async function matchHospitalId(name: string, state: string): Promise<string | nu
   return null;
 }
 
+// Our TinyFish plan can't use output_schema (403 FORBIDDEN). Instead we
+// tell the agent to emit a JSON array in its free-text answer and we
+// extract it below. More fragile than typed output but works today.
+function coerceRows(raw: unknown): ScrapedRow[] {
+  if (Array.isArray(raw)) return raw as ScrapedRow[];
+  if (typeof raw === "string") {
+    // Strip ```json fences if present, then find first [ ... ] block.
+    const stripped = raw.replace(/```(?:json)?\s*|\s*```/g, "");
+    const match = stripped.match(/\[[\s\S]*\]/);
+    if (match) {
+      try { return JSON.parse(match[0]) as ScrapedRow[]; } catch { /* fall through */ }
+    }
+  }
+  if (raw && typeof raw === "object") {
+    const any = raw as Record<string, unknown>;
+    for (const key of ["hospitals", "centers", "rows", "data", "items"]) {
+      if (Array.isArray(any[key])) return any[key] as ScrapedRow[];
+    }
+  }
+  return [];
+}
+
 async function sweepSource(src: (typeof STATE_CAPACITY_SOURCES)[number]) {
   console.log(`[tinyfish] ${src.state} → ${src.url}`);
   let result;
   try {
-    result = await runAgent<ScrapedRow[]>({
+    result = await runAgent({
       url: src.url,
-      goal: src.goal,
-      timeoutMs: 90_000,
-      schema: { type: "array", items: { type: "object" } },
+      // State gov dashboards routinely take 4-6 minutes because the agent
+      // navigates through linked regional sub-pages. We give it 10 minutes
+      // of client-side poll headroom — the server sometimes runs long and
+      // timing out 30s before completion is needlessly wasteful.
+      goal: src.goal + "\n\nReturn the answer as a single JSON array, no prose, no markdown fences.",
+      timeoutMs: 600_000,
     });
   } catch (err) {
     console.error(`  error:`, err instanceof Error ? err.message : err);
@@ -54,7 +79,11 @@ async function sweepSource(src: (typeof STATE_CAPACITY_SOURCES)[number]) {
     return { state: src.state, hospitals: 0, signals: 0 };
   }
 
-  const rows = Array.isArray(result.data) ? result.data : [];
+  const rows = coerceRows(result.data);
+  if (rows.length === 0) {
+    const preview = typeof result.data === "string" ? result.data.slice(0, 200) : JSON.stringify(result.data).slice(0, 200);
+    console.log(`  agent returned non-array payload. preview: ${preview}`);
+  }
   const db = supabaseService();
   let signals = 0;
   for (const r of rows) {
