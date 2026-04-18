@@ -68,6 +68,28 @@ export class ApiStack extends Stack {
       environment: runtimeEnv,
     });
 
+    const capacityRefreshFn = new NodejsFunction(this, "CapacityRefreshFn", {
+      entry: `${apiRoot}/handlers/capacity-refresh.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 512,
+      timeout: Duration.seconds(15),
+      bundling,
+      environment: runtimeEnv,
+    });
+
+    const capacityGetFn = new NodejsFunction(this, "CapacityGetFn", {
+      entry: `${apiRoot}/handlers/capacity-get.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 256,
+      timeout: Duration.seconds(5),
+      bundling,
+      environment: runtimeEnv,
+    });
+
     const nearestFn = new NodejsFunction(this, "NearestFn", {
       entry: `${apiRoot}/handlers/nearest.ts`,
       handler: "handler",
@@ -133,7 +155,7 @@ export class ApiStack extends Stack {
       actions: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
       resources: [secretArn],
     });
-    for (const fn of [healthFn, rankFn, retellWebhookFn, documentsFn, documentsTierCFn, nearestFn, fallbackFn]) {
+    for (const fn of [healthFn, rankFn, retellWebhookFn, documentsFn, documentsTierCFn, nearestFn, fallbackFn, capacityRefreshFn, capacityGetFn]) {
       fn.addToRolePolicy(secretsRead);
     }
 
@@ -180,6 +202,18 @@ export class ApiStack extends Stack {
       path: "/nearest",
       methods: [HttpMethod.POST],
       integration: new HttpLambdaIntegration("NearestInt", nearestFn),
+    });
+
+    api.addRoutes({
+      path: "/capacity-refresh",
+      methods: [HttpMethod.POST],
+      integration: new HttpLambdaIntegration("CapacityRefreshInt", capacityRefreshFn),
+    });
+
+    api.addRoutes({
+      path: "/capacity",
+      methods: [HttpMethod.GET],
+      integration: new HttpLambdaIntegration("CapacityGetInt", capacityGetFn),
     });
 
     api.addRoutes({

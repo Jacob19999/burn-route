@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo, type FormEvent } from "react";
+import { useState, useCallback, useMemo, useEffect, useRef, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 
 const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
@@ -29,6 +29,9 @@ interface RankedCandidate {
   bedsAvailable?: number | null;
   bedsSufficient?: boolean | null;
   callToConfirm?: boolean;
+  // Polled-updated fields (Case 2 live-call flow).
+  capacitySource?: string;       // "cache" | "tinyfish" | "retell" | "stale"
+  capacityCallState?: "idle" | "calling" | "resolved";
 }
 
 interface RoutingRecommendation {
@@ -83,12 +86,66 @@ export function IntakeForm() {
   const [result, setResult] = useState<RoutingRecommendation | null>(null);
   const [docs, setDocs] = useState<DocumentsResponse | null>(null);
   const [docsLoading, setDocsLoading] = useState(false);
+  const pollStopRef = useRef<{ stop: boolean } | null>(null);
 
   function patientLocationPayload() {
     if (mode === "zip") return { zip };
     if (mode === "city") return { city, state: stateCode.toUpperCase() };
     return { address };
   }
+
+  // Polls /capacity every 4s, up to 90s, merging fresh signals into the
+  // candidates. Stops early when every awaiting hospital is resolved or
+  // the stopHandle is tripped (e.g. user submits a new case).
+  const pollCapacity = useCallback((apiBase: string, hospitalIds: string[], stopHandle: { stop: boolean }) => {
+    const started = Date.now();
+    const DEADLINE_MS = 90_000;
+    const INTERVAL_MS = 4_000;
+    const tick = async () => {
+      if (stopHandle.stop) return;
+      if (Date.now() - started > DEADLINE_MS) return;
+      try {
+        const res = await fetch(`${apiBase}/capacity?hospitalIds=${encodeURIComponent(hospitalIds.join(","))}`);
+        const json = (await res.json()) as { signals?: Array<{ hospital_id: string; available?: string; source?: string; beds_available?: number | null; confidence?: number }> };
+        if (stopHandle.stop) return;
+        const byHid = new Map((json.signals ?? []).map((s) => [s.hospital_id, s]));
+        setResult((prev) => {
+          if (!prev) return prev;
+          let anyCalling = false;
+          const next = prev.candidates.map((c) => {
+            const s = byHid.get(c.hospitalId);
+            if (!s || !s.available) {
+              if (c.capacityCallState === "calling") anyCalling = true;
+              return c;
+            }
+            // Fresh signal landed. Update the badge fields.
+            return {
+              ...c,
+              capacityAvailable: s.available,
+              capacityConfidence: s.confidence ?? c.capacityConfidence,
+              bedsAvailable: s.beds_available ?? c.bedsAvailable,
+              capacitySource: s.source ?? c.capacitySource,
+              capacityCallState: "resolved" as const,
+              callToConfirm: false,
+            };
+          });
+          // Stop polling if everyone has resolved.
+          if (!anyCalling) stopHandle.stop = true;
+          return { ...prev, candidates: next };
+        });
+      } catch {
+        /* transient network issue — try again next tick */
+      }
+      if (!stopHandle.stop) setTimeout(tick, INTERVAL_MS);
+    };
+    setTimeout(tick, INTERVAL_MS);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pollStopRef.current) pollStopRef.current.stop = true;
+    };
+  }, []);
 
   const locationSummary = useMemo(() => {
     if (mode === "zip") return zip || "—";
@@ -132,8 +189,31 @@ export function IntakeForm() {
         setError(data.error ?? `HTTP ${res.status}`);
         return;
       }
-      setResult(data as RoutingRecommendation);
+      const rec = data as RoutingRecommendation;
+      // Pre-mark hospitals that triggered the call-to-confirm path so the
+      // badge renders as "Calling…" immediately rather than flashing amber
+      // then transitioning. Actual state updates arrive via polling below.
+      rec.candidates = rec.candidates.map((c) => ({
+        ...c,
+        capacityCallState: c.callToConfirm ? "calling" : "resolved",
+      }));
+      setResult(rec);
       setTimeout(() => document.getElementById("triaggent-results")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+
+      // Case 2 live-call flow: for any hospital without a fresh cached
+      // signal, kick off the Retell cascade + poll /capacity until the
+      // webhook lands a new row.
+      const callIds = rec.candidates.filter((c) => c.callToConfirm).map((c) => c.hospitalId);
+      if (apiBase && callIds.length > 0) {
+        const stopHandle = { stop: false };
+        pollStopRef.current = stopHandle;
+        fetch(`${apiBase}/capacity-refresh`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ caseId: rec.caseId, hospitalIds: callIds }),
+        }).catch(() => {});
+        pollCapacity(apiBase, callIds, stopHandle);
+      }
 
       // Per MD Step 5 + Step 6: auto-fire /render-documents in the background.
       // ElevenLabs briefing auto-plays when ready; React-PDF packet gets a
@@ -614,6 +694,27 @@ function tierBanner(tier: string): { title: string; body: string; className: str
 }
 
 function CapacityBadge({ cand, patientCount }: { cand: RankedCandidate; patientCount: number }) {
+  // Case 2 transient state: Retell call has been queued, no signal yet.
+  if (cand.capacityCallState === "calling") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">
+        <span className="relative flex h-2 w-2">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"></span>
+          <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-500"></span>
+        </span>
+        <PhoneIcon className="h-3 w-3" />
+        Calling transfer coordinator…
+      </span>
+    );
+  }
+
+  const src = cand.capacitySource;
+  const retellTag = src === "retell" ? (
+    <span className="ml-1 inline-flex items-center gap-0.5 text-[10px] opacity-80">
+      <PhoneIcon className="h-2.5 w-2.5" /> via Retell AI
+    </span>
+  ) : null;
+
   const beds = cand.bedsAvailable;
   const sufficient = cand.bedsSufficient;
   if (typeof beds === "number") {
@@ -621,12 +722,14 @@ function CapacityBadge({ cand, patientCount }: { cand: RankedCandidate; patientC
       return (
         <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
           {beds} bed{beds === 1 ? "" : "s"} available{patientCount > 1 ? ` / ${patientCount} needed` : ""}
+          {retellTag}
         </span>
       );
     }
     return (
       <span className="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-red-700">
         {beds} bed{beds === 1 ? "" : "s"} / {patientCount} needed — insufficient
+        {retellTag}
       </span>
     );
   }
@@ -635,6 +738,7 @@ function CapacityBadge({ cand, patientCount }: { cand: RankedCandidate; patientC
     return (
       <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
         beds available ({Math.round((cand.capacityConfidence ?? 0) * 100)}% confidence)
+        {retellTag}
       </span>
     );
   }
@@ -642,6 +746,7 @@ function CapacityBadge({ cand, patientCount }: { cand: RankedCandidate; patientC
     return (
       <span className="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-red-700">
         no beds available
+        {retellTag}
       </span>
     );
   }
@@ -653,4 +758,12 @@ function CapacityBadge({ cand, patientCount }: { cand: RankedCandidate; patientC
     );
   }
   return null;
+}
+
+function PhoneIcon({ className }: { className?: string }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+    </svg>
+  );
 }
