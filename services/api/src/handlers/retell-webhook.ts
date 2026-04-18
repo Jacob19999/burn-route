@@ -47,23 +47,52 @@ function verifySignature(raw: string, header: string | undefined): boolean {
   return timingSafeEqual(a, b);
 }
 
-function outcomeFromAnalysis(data: RetellCallEvent["call"]): string {
+interface RetellAnalysisResult {
+  outcome: string;
+  bedCount: number | null;
+  etaMinutes: number | null;
+}
+
+function analyzeRetellCall(data: RetellCallEvent["call"]): RetellAnalysisResult {
   const ca = data?.call_analysis;
-  if (!ca) return "error";
-  if (ca.call_successful === false) return "error";
+  if (!ca) return { outcome: "error", bedCount: null, etaMinutes: null };
+  if (ca.call_successful === false) return { outcome: "error", bedCount: null, etaMinutes: null };
+
   const custom = ca.custom_analysis_data ?? {};
+
+  // Bed count — the agent's structured-extraction schema populates this.
+  const bedCountRaw = custom.bed_count;
+  const bedCount =
+    typeof bedCountRaw === "number" ? bedCountRaw :
+    typeof bedCountRaw === "string" && /^\d+$/.test(bedCountRaw) ? parseInt(bedCountRaw, 10) :
+    null;
+
+  // ETA — secondary signal, stashed in raw_payload for later use.
+  const etaRaw = custom.eta_minutes;
+  const etaMinutes =
+    typeof etaRaw === "number" ? etaRaw :
+    typeof etaRaw === "string" && /^\d+$/.test(etaRaw) ? parseInt(etaRaw, 10) :
+    null;
+
+  // Outcome — prefer the explicit booleans, then bed_count >0, then fall
+  // through to keyword matching on the call summary.
   const available = custom.bed_available ?? custom.has_capacity ?? custom.burn_bed;
-  if (typeof available === "boolean") return available ? "bed_available" : "no_bed";
+  if (typeof available === "boolean") {
+    return { outcome: available ? "bed_available" : "no_bed", bedCount, etaMinutes };
+  }
+  if (typeof bedCount === "number") {
+    return { outcome: bedCount > 0 ? "bed_available" : "no_bed", bedCount, etaMinutes };
+  }
   if (typeof available === "string") {
     const v = available.toLowerCase();
-    if (v.includes("yes") || v.includes("avail")) return "bed_available";
-    if (v.includes("no") || v.includes("full")) return "no_bed";
-    if (v.includes("refus")) return "refused";
+    if (v.includes("yes") || v.includes("avail")) return { outcome: "bed_available", bedCount, etaMinutes };
+    if (v.includes("no") || v.includes("full")) return { outcome: "no_bed", bedCount, etaMinutes };
+    if (v.includes("refus")) return { outcome: "refused", bedCount, etaMinutes };
   }
   const summary = (ca.call_summary ?? "").toLowerCase();
-  if (summary.includes("voicemail")) return "voicemail";
-  if (summary.includes("bed") && summary.includes("avail")) return "bed_available";
-  return "error";
+  if (summary.includes("voicemail")) return { outcome: "voicemail", bedCount, etaMinutes };
+  if (summary.includes("bed") && summary.includes("avail")) return { outcome: "bed_available", bedCount, etaMinutes };
+  return { outcome: "error", bedCount, etaMinutes };
 }
 
 export const handler: APIGatewayProxyHandlerV2 = async (event) => {
@@ -95,7 +124,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     if (!exists || exists.length === 0) caseId = null;
   }
 
-  const outcome = payload.event === "call_analyzed" ? outcomeFromAnalysis(call) : null;
+  const analysis = payload.event === "call_analyzed" ? analyzeRetellCall(call) : null;
+  const outcome = analysis?.outcome ?? null;
 
   const callRow = {
     retell_call_id: call.call_id,
@@ -121,14 +151,23 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     return bad(500, "call_log write failed", { message: upsertErr.message });
   }
 
-  // If outcome resolves a capacity question, update capacity_signals.
+  // If outcome resolves a capacity question, update capacity_signals —
+  // carrying the explicit bed count extracted by the Retell agent so the
+  // UI can show "3 beds available · via Retell AI" instead of a vague
+  // confidence percentage.
   if (outcome && hospitalId && (outcome === "bed_available" || outcome === "no_bed")) {
+    const bedCount = analysis?.bedCount ?? null;
     const signalRow = {
       hospital_id: hospitalId,
       available: outcome === "bed_available" ? "available" : "full",
       confidence: 0.85,
       source: "retell",
-      raw_payload: { call_id: call.call_id },
+      beds_available: bedCount,
+      raw_payload: {
+        call_id: call.call_id,
+        bed_count: bedCount,
+        eta_minutes: analysis?.etaMinutes ?? null,
+      },
     };
     await db.from("capacity_signals").insert(signalRow);
   }
