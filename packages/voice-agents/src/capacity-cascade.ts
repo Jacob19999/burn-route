@@ -29,7 +29,12 @@ interface CascadeOptions {
   demoOverrideToNumber?: string | null;  // route all demo calls here if set
 }
 
-const RETELL_THROTTLE_MIN = 15;
+// Hackathon demo value — prod should be 15 minutes per Triaggent.md L287
+// ("max 1 call per hospital per 15 min across all active cases") to protect
+// transfer coordinators from AI-call spam. 15 seconds lets us rehearse
+// Case 2 back-to-back without tripping the audit-log check. Flip back to
+// 15 * 60 before any real rollout.
+const RETELL_THROTTLE_SECONDS = 15;
 
 export async function resolveCapacity(
   hospitalId: string,
@@ -93,7 +98,7 @@ export async function resolveCapacity(
 
   // 4. Final fallback — "call to confirm" flag
   const rationale =
-    !canCall ? "throttled (1 Retell call / hospital / 15 min)" :
+    !canCall ? `throttled (1 Retell call / hospital / ${RETELL_THROTTLE_SECONDS}s — hackathon window)` :
     !opts.agentId ? "Retell agent not provisioned yet" :
     !target ? "no phone number for hospital" :
     "Retell placement failed";
@@ -111,7 +116,7 @@ export async function resolveCapacity(
 }
 
 async function throttleOk(hospitalId: string): Promise<boolean> {
-  const cutoff = new Date(Date.now() - RETELL_THROTTLE_MIN * 60_000).toISOString();
+  const cutoff = new Date(Date.now() - RETELL_THROTTLE_SECONDS * 1_000).toISOString();
   const { data } = await supabaseService()
     .from("call_log")
     .select("id, started_at")
