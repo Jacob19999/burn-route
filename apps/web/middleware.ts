@@ -1,15 +1,13 @@
-import { clerkMiddleware } from "@clerk/nextjs/server";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
-// Clerk v7 auth only runs when the publishable key is set. In demo mode
-// (no Clerk creds), the middleware becomes a pass-through so the site
-// still works. Per Triaggent.md L657 scope-cut tier.
-const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
-
-export default CLERK_ENABLED
-  ? clerkMiddleware()
-  : (_req: NextRequest) => NextResponse.next();
+// Demo-mode pass-through. When Clerk is provisioned post-demo, swap this
+// file to re-export `clerkMiddleware` from @clerk/nextjs/server. Keeping
+// the import out of this module entirely avoids Clerk v7's hard check
+// for NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY at middleware load time.
+export default function middleware(_req: NextRequest) {
+  return NextResponse.next();
+}
 
 export const config = {
   matcher: ["/((?!.*\\..*|_next).*)", "/", "/(api|trpc)(.*)"],
