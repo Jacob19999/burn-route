@@ -1,4 +1,5 @@
 import { supabaseService } from "@triaggent/shared";
+import { ResetCase2Button } from "./ResetCase2Button";
 
 // Minimal admin cases dashboard per Triaggent.md L568 ("cases log under
 // physician account"). Shows the 50 most recent cases with tier, mechanism,
@@ -56,14 +57,17 @@ export default async function AdminPage() {
   return (
     <main className="min-h-screen bg-slate-50">
       <div className="mx-auto max-w-6xl px-6 py-10">
-        <header className="mb-6 flex items-baseline justify-between">
+        <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold text-burn-700">Triaggent Admin</h1>
             <p className="mt-1 text-sm text-slate-500">
               50 most recent cases · audit trail for routed recommendations
             </p>
           </div>
-          <a href="/" className="text-xs text-slate-500 underline">← back to intake</a>
+          <div className="flex items-center gap-4">
+            <ResetCase2Button />
+            <a href="/" className="text-xs text-slate-500 underline">← back to intake</a>
+          </div>
         </header>
 
         <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
