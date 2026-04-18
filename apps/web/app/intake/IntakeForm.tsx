@@ -186,7 +186,13 @@ export function IntakeForm() {
       const res = await fetch(rankEndpoint, { method: "POST", headers, body: JSON.stringify(body) });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? `HTTP ${res.status}`);
+        // Turnstile token rejected — reset widget + surface the server's reason.
+        const reason = (data?.details?.reason as string | undefined) ?? (data?.reason as string | undefined);
+        if (res.status === 401 && (data?.error === "turnstile verification failed" || reason)) {
+          setError(`Turnstile rejected the token (${reason ?? "unknown"}). A fresh challenge is loading — submit again in a moment.`);
+        } else {
+          setError(data.error ?? `HTTP ${res.status}`);
+        }
         return;
       }
       const rec = data as RoutingRecommendation;
