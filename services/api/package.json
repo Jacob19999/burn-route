@@ -15,6 +15,7 @@
     "@triaggent/capability-registry": "workspace:*",
     "@triaggent/criteria-pack-burn": "workspace:*",
     "@triaggent/transport": "workspace:*",
+    "@triaggent/voice-agents": "workspace:*",
     "zod": "^3.24.1"
   },
   "devDependencies": {

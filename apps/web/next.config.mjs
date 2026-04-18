@@ -14,6 +14,7 @@ const nextConfig = {
     "@triaggent/routing-engine",
     "@triaggent/criteria-pack-burn",
     "@triaggent/capability-registry",
+    "@triaggent/transport",
   ],
   experimental: {
     typedRoutes: true,

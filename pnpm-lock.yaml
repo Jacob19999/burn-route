@@ -78,6 +78,9 @@ importers:
       '@triaggent/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@triaggent/transport':
+        specifier: workspace:*
+        version: link:../../packages/transport
       next:
         specifier: ^14.2.18
         version: 14.2.35(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -309,6 +312,9 @@ importers:
       '@triaggent/transport':
         specifier: workspace:*
         version: link:../../packages/transport
+      '@triaggent/voice-agents':
+        specifier: workspace:*
+        version: link:../../packages/voice-agents
       zod:
         specifier: ^3.24.1
         version: 3.25.76

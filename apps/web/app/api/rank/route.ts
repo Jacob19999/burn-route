@@ -4,6 +4,7 @@ import { CaseInputSchema } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
+import { dualModeTransport } from "@triaggent/transport";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,7 @@ export const dynamic = "force-dynamic";
 const engine = createRoutingEngine({
   pack: burnPack,
   registry: supabaseCapabilityRegistry(),
+  transport: dualModeTransport(),
 });
 
 export async function POST(req: Request) {

@@ -1,5 +1,5 @@
 import type { CaseInput, DegradationTier, RankedCandidate, RoutingRecommendation } from "@triaggent/shared";
-import type { CandidateContext, CapabilityRegistry, CriteriaPack, RoutingEngine } from "./index.js";
+import type { CandidateContext, CapabilityRegistry, CriteriaPack, RoutingEngine, TransportCalculator, TransportEstimate } from "./index.js";
 
 const DEFAULT_RADII_MILES = [100, 200, 400, 800];
 const MAX_CANDIDATES = 5;
@@ -7,13 +7,14 @@ const MAX_CANDIDATES = 5;
 export interface RoutingEngineDeps<TCase extends CaseInput = CaseInput> {
   pack: CriteriaPack<TCase>;
   registry: CapabilityRegistry;
+  transport?: TransportCalculator;
   edgeCache?: () => Promise<RankedCandidate[]>;
 }
 
 export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
   deps: RoutingEngineDeps<TCase>,
 ): RoutingEngine {
-  const { pack, registry, edgeCache } = deps;
+  const { pack, registry, transport, edgeCache } = deps;
 
   async function rank(input: CaseInput & { caseId: string }): Promise<RoutingRecommendation> {
     const generatedAt = new Date().toISOString();
@@ -69,23 +70,46 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
       return tierD_edgeCached({ caseId: input.caseId, generatedAt, edgeCache });
     }
 
-    const scored = candidates
+    const preScored = candidates
       .map((c) => {
         const packScore = pack.score(validated, c);
-        const composite = packScore * 100 - c.distanceMiles;
-        return { c, packScore, composite };
+        return { c, packScore };
       })
-      .sort((a, b) => b.composite - a.composite)
+      .sort((a, b) => b.packScore - a.packScore)
       .slice(0, MAX_CANDIDATES);
 
-    const ranked: RankedCandidate[] = scored.map(({ c, packScore }) => ({
+    // Resolve transport estimates in parallel (OSRM ground + HEMS air + NOAA METAR).
+    const estimates: Array<TransportEstimate | null> = transport
+      ? await Promise.all(
+          preScored.map((s) =>
+            transport.estimate(input.patientLocation, s.c.location).catch(() => null),
+          ),
+        )
+      : preScored.map(() => null);
+
+    // Composite re-sort now that we have real transport minutes.
+    // Scoring: high capability + low transport minutes.
+    const scored = preScored
+      .map((s, i) => {
+        const est = estimates[i] ?? null;
+        const minutes =
+          est?.recommendedMode === "air" ? est.airMinutes :
+          est?.groundMinutes ?? Math.round(s.c.distanceMiles);
+        return { ...s, estimate: est, minutes: minutes ?? Math.round(s.c.distanceMiles) };
+      })
+      .sort((a, b) => {
+        const composite = (x: typeof a) => x.packScore * 100 - x.minutes;
+        return composite(b) - composite(a);
+      });
+
+    const ranked: RankedCandidate[] = scored.map(({ c, packScore, estimate, minutes }) => ({
       hospitalId: c.hospitalId,
       name: c.name,
       location: c.location,
       capabilityScore: packScore,
       capacityConfidence: 0, // wired Hour 9-13
-      transportMinutes: Math.round(c.distanceMiles), // placeholder until Hour 6-9
-      transportMode: "ground",
+      transportMinutes: minutes,
+      transportMode: estimate?.recommendedMode ?? "ground",
       reasoning: pack.reasoning(validated, c),
     }));
 
