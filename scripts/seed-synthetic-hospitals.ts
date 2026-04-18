@@ -198,6 +198,9 @@ async function main() {
     location: `SRID=4326;POINT(${h.lng} ${h.lat})`,
     beds_total: h.beds_total,
     beds_burn: h.beds_burn,
+    // 555-prefix (reserved for fictional use) so accidental dials are non-routing.
+    // Real deployment replaces with actual hospital transfer lines from NIRD.
+    phone: `+1-555-${String(Math.abs(h.name.length * 31 + h.state.charCodeAt(0)) % 900 + 100).padStart(3, "0")}-${String(Math.abs(h.lat * 1000) % 9000 + 1000).padStart(4, "0")}`.slice(0, 20),
     verified_source: "synthetic",
   }));
 

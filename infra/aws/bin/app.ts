@@ -3,6 +3,7 @@ import { App } from "aws-cdk-lib";
 import { ApiStack } from "../lib/api-stack.js";
 import { StorageStack } from "../lib/storage-stack.js";
 import { OsrmStack } from "../lib/osrm-stack.js";
+import { CapacityWorkerStack } from "../lib/capacity-worker-stack.js";
 
 const app = new App();
 const env = {
@@ -13,3 +14,4 @@ const env = {
 new StorageStack(app, "TriaggentStorage", { env });
 new ApiStack(app, "TriaggentApi", { env });
 new OsrmStack(app, "TriaggentOsrm", { env });
+new CapacityWorkerStack(app, "TriaggentCapacityWorker", { env });

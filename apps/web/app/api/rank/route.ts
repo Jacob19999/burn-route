@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { CaseInputSchema } from "@triaggent/shared";
+import { CaseInputSchema, supabaseService } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
@@ -31,7 +31,27 @@ export async function POST(req: Request) {
   }
   try {
     const recommendation = await engine.rank({ ...parsed.data, caseId: randomUUID() });
-    return NextResponse.json(recommendation);
+
+    // Enrich with fresh capacity_signals (cache-only; full cascade runs in capacity-worker)
+    const ids = recommendation.candidates.map((c) => c.hospitalId);
+    let caps = new Map<string, { available: string; confidence: number }>();
+    if (ids.length) {
+      const { data } = await supabaseService()
+        .from("capacity_signals")
+        .select("hospital_id, available, confidence, expires_at, observed_at")
+        .in("hospital_id", ids)
+        .gt("expires_at", new Date().toISOString())
+        .order("observed_at", { ascending: false });
+      for (const row of data ?? []) {
+        const id = row.hospital_id as string;
+        if (!caps.has(id)) caps.set(id, { available: row.available as string, confidence: Number(row.confidence ?? 0) });
+      }
+    }
+    const enriched = recommendation.candidates.map((c) => {
+      const hit = caps.get(c.hospitalId);
+      return { ...c, capacityConfidence: hit?.confidence ?? 0, capacityAvailable: hit?.available ?? "unknown", callToConfirm: !hit };
+    });
+    return NextResponse.json({ ...recommendation, candidates: enriched });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: "rank pipeline failed", message }, { status: 500 });

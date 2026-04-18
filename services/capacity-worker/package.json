@@ -11,7 +11,8 @@
   "dependencies": {
     "@triaggent/shared": "workspace:*",
     "@triaggent/routing-engine": "workspace:*",
-    "@triaggent/voice-agents": "workspace:*"
+    "@triaggent/voice-agents": "workspace:*",
+    "@supabase/supabase-js": "^2.47.10"
   },
   "devDependencies": {
     "@types/aws-lambda": "^8.10.146",

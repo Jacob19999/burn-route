@@ -24,7 +24,12 @@ export class ApiStack extends Stack {
       ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? "",
       OSRM_BASE_URL: process.env.OSRM_BASE_URL ?? "",
       NOAA_METAR_BASE: process.env.NOAA_METAR_BASE ?? "https://aviationweather.gov/api/data/metar",
-      SERVICE_VERSION: "0.3.0",
+      RETELL_API_KEY: process.env.RETELL_API_KEY ?? "",
+      RETELL_WEBHOOK_SECRET: process.env.RETELL_WEBHOOK_SECRET ?? "",
+      TINYFISH_API_KEY: process.env.TINYFISH_API_KEY ?? "",
+      ELEVENLABS_API_KEY: process.env.ELEVENLABS_API_KEY ?? "",
+      ELEVENLABS_VOICE_ID: process.env.ELEVENLABS_VOICE_ID ?? "",
+      SERVICE_VERSION: "0.4.0",
     };
 
     const bundling = {
@@ -58,6 +63,17 @@ export class ApiStack extends Stack {
       environment: runtimeEnv,
     });
 
+    const retellWebhookFn = new NodejsFunction(this, "RetellWebhookFn", {
+      entry: `${apiRoot}/handlers/retell-webhook.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 512,
+      timeout: Duration.seconds(15),
+      bundling,
+      environment: runtimeEnv,
+    });
+
     const api = new HttpApi(this, "TriaggentHttpApi", {
       apiName: "triaggent-api",
       corsPreflight: {
@@ -77,6 +93,12 @@ export class ApiStack extends Stack {
       path: "/rank",
       methods: [HttpMethod.POST],
       integration: new HttpLambdaIntegration("RankInt", rankFn),
+    });
+
+    api.addRoutes({
+      path: "/webhooks/retell",
+      methods: [HttpMethod.POST],
+      integration: new HttpLambdaIntegration("RetellWebhookInt", retellWebhookFn),
     });
 
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
