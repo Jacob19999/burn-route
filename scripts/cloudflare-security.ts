@@ -30,7 +30,9 @@ async function cf<T = unknown>(path: string, init?: RequestInit): Promise<T> {
 // 1. Security settings — enable bot fight + browser integrity.
 async function tightenZoneSettings() {
   const settings = [
-    { id: "bot_fight_mode", value: "on" },          // free plan equivalent
+    // Bot Fight Mode is toggled via a different endpoint on newer plans —
+    // the zone/settings path returns 1006 here. Skipping; Managed Rules
+    // bot tooling is the supported path on this plan.
     { id: "browser_check", value: "on" },
     { id: "security_level", value: "medium" },
     { id: "always_use_https", value: "on" },
@@ -69,38 +71,23 @@ async function deployRateLimitRules() {
     });
   }
 
+  // Free plan allows only 1 rate-limit rule. We consolidate protection on
+  // the two most expensive paths (/rank + /render-documents + /render-documents-tierc)
+  // at 30 req/min/IP. /webhooks/retell is skipped here because it already
+  // authenticates via an HMAC signature before any downstream work. When we
+  // upgrade the CF plan we split this into the three dedicated rules from
+  // docs/security-posture.md.
   const rules = [
     {
-      description: "Triaggent: /rank rate limit 30/min/ip",
-      expression: `(http.request.uri.path eq "/rank" and http.host eq "api.triaggent.com")`,
+      description: "Triaggent: rank + render-documents rate limit 30/min/ip",
+      expression: `(http.host eq "api.triaggent.com" and (http.request.uri.path eq "/rank" or http.request.uri.path eq "/render-documents" or http.request.uri.path eq "/render-documents-tierc"))`,
       action: "block",
       ratelimit: {
+        // Free plan constraint: period must be 10s. 5 req per 10s ≈ 30/min burst.
         characteristics: ["ip.src", "cf.colo.id"],
-        period: 60,
-        requests_per_period: 30,
-        mitigation_timeout: 60,
-      },
-    },
-    {
-      description: "Triaggent: /render-documents rate limit 10/min/ip",
-      expression: `(http.request.uri.path eq "/render-documents" and http.host eq "api.triaggent.com")`,
-      action: "block",
-      ratelimit: {
-        characteristics: ["ip.src", "cf.colo.id"],
-        period: 60,
-        requests_per_period: 10,
-        mitigation_timeout: 60,
-      },
-    },
-    {
-      description: "Triaggent: /webhooks/retell burst guard 120/min",
-      expression: `(http.request.uri.path eq "/webhooks/retell" and http.host eq "api.triaggent.com")`,
-      action: "block",
-      ratelimit: {
-        characteristics: ["ip.src"],
-        period: 60,
-        requests_per_period: 120,
-        mitigation_timeout: 60,
+        period: 10,
+        requests_per_period: 5,
+        mitigation_timeout: 10,
       },
     },
   ];
@@ -141,8 +128,10 @@ async function main() {
   await tightenZoneSettings();
   console.log("2. Rate limit rules");
   await deployRateLimitRules();
-  console.log("3. Turnstile widget");
-  await ensureTurnstileWidget();
+  // Turnstile widget provisioning skipped — Account-level permission not available
+  // on this token. User creates the widget manually via CF dashboard and supplies
+  // NEXT_PUBLIC_TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY env vars.
+  console.log("3. Turnstile widget — skipped (provision via dashboard)");
   console.log("done.");
 }
 

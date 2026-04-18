@@ -94,14 +94,22 @@ opaque in CloudFormation output — no secret value is written to any template.
 
 ## Edge protections
 
-**Cloudflare WAF** — custom rate-limit rules (configured via
-`scripts/cloudflare-security.ts`):
-- `/rank`:  30 req / min / IP
-- `/render-documents`: 10 req / min / IP
-- `/webhooks/retell`: 120 req / min / IP burst guard
+**Cloudflare WAF** — rate-limit rule applied via
+`scripts/cloudflare-security.ts`. Free plan allows 1 rule with
+period=10s and mitigation=10s, so we consolidate the two most
+expensive paths under one rule:
+- `/rank`, `/render-documents`, `/render-documents-tierc`: 5 req /
+  10s / IP (≈30/min burst), 10s block.
+- `/webhooks/retell` intentionally uncovered — it already
+  authenticates by HMAC signature before any downstream work.
 
-**Browser Integrity Check**, **Bot Fight Mode**, **Always-HTTPS**,
-**TLS 1.2 minimum**, **Email Obfuscation** are enabled on the zone.
+When we upgrade to Business, the script re-expands into the three
+dedicated rules with per-path limits documented here.
+
+**Browser Integrity Check**, **Security Level: Medium**,
+**Always-HTTPS**, **TLS 1.2 minimum**, and **Email Obfuscation** are
+enabled on the zone. Bot Fight Mode requires a paid plan and is
+deferred until we upgrade past Free.
 
 **Turnstile** — a widget (`triaggent-intake`) is provisioned in the
 Cloudflare account. Public intake endpoints verify the Turnstile token
