@@ -45,10 +45,11 @@ async function loadCases(): Promise<{ cases: CaseRow[]; hospitals: Map<string, s
 }
 
 function tierColor(tier: string | null): string {
-  if (tier === "A_full_match") return "bg-emerald-50 text-emerald-700";
-  if (tier === "B_partial_match") return "bg-amber-50 text-amber-700";
-  if (tier === "C_no_clinical_params") return "bg-sky-50 text-sky-700";
-  if (tier === "D_edge_cached_fallback") return "bg-red-50 text-red-700";
+  const letter = tier?.charAt(0);
+  if (letter === "A") return "bg-emerald-50 text-emerald-700";
+  if (letter === "B") return "bg-amber-50 text-amber-700";
+  if (letter === "C") return "bg-sky-50 text-sky-700";
+  if (letter === "D") return "bg-red-50 text-red-700";
   return "bg-slate-50 text-slate-600";
 }
 
@@ -97,7 +98,7 @@ export default async function AdminPage() {
                   <td className="px-4 py-3 font-mono text-xs text-slate-600">{c.id.slice(0, 8)}</td>
                   <td className="px-4 py-3">
                     <span className={`rounded-full px-2 py-0.5 text-xs ${tierColor(c.degradation_tier)}`}>
-                      {c.degradation_tier ?? "—"}
+                      {c.degradation_tier?.charAt(0) ?? "—"}
                     </span>
                   </td>
                   <td className="px-4 py-3 capitalize text-slate-700">{c.mechanism ?? "—"}</td>

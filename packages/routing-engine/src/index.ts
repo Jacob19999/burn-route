@@ -60,3 +60,4 @@ export interface RoutingEngine {
 
 export type { CaseInput, ResolvedCase, CapabilityTag, DegradationTier, RankedCandidate, RoutingRecommendation, LatLng };
 export { createRoutingEngine } from "./engine.js";
+export { assignDegradationTier, fallbackReasonFromString, type DegradationReason } from "./degradation-tier.js";

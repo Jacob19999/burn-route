@@ -1,5 +1,6 @@
 import type { CaseInput, ResolvedCase, DegradationTier, RankedCandidate, RoutingRecommendation } from "@triaggent/shared";
 import type { CandidateContext, CapabilityRegistry, CriteriaPack, RoutingEngine, TransportCalculator, TransportEstimate } from "./index.js";
+import { assignDegradationTier, fallbackReasonFromString } from "./degradation-tier.js";
 
 const DEFAULT_RADII_MILES = [100, 200, 400, 800];
 const MAX_CANDIDATES = 5;
@@ -18,7 +19,7 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
 
   async function rank(input: ResolvedCase): Promise<RoutingRecommendation> {
     const generatedAt = new Date().toISOString();
-    let tier: DegradationTier = "A_full_match";
+    let tier: DegradationTier = assignDegradationTier("full_strict_match");
 
     let validated: TCase;
     try {
@@ -57,7 +58,7 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
           });
           if (pool.length > 0) {
             candidates = pool;
-            tier = "B_partial_match";
+            tier = assignDegradationTier("partial_match_fallback");
             break;
           }
         }
@@ -130,10 +131,7 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
   }
 
   function fallbackTier(reason: string): DegradationTier {
-    if (reason.includes("validation") || reason.includes("missing_clinical")) return "C_no_clinical_params";
-    if (reason.includes("partial")) return "B_partial_match";
-    if (reason.includes("edge") || reason.includes("network") || reason.includes("registry")) return "D_edge_cached_fallback";
-    return "A_full_match";
+    return assignDegradationTier(fallbackReasonFromString(reason));
   }
 
   async function nearest(patientLocation: import("@triaggent/shared").LatLng, caseId: string): Promise<RoutingRecommendation> {
@@ -197,7 +195,7 @@ async function tierC_locationOnly(args: {
               reasoning: `${c.name} — ${c.distanceMiles.toFixed(1)} mi. Capabilities: ${tags}. No clinical parameters provided; ranked by proximity.`,
             };
           });
-        return { tier: "C_no_clinical_params", candidates, generatedAt: args.generatedAt, caseId: args.caseId };
+        return { tier: assignDegradationTier("no_clinical_params"), candidates, generatedAt: args.generatedAt, caseId: args.caseId };
       }
     }
   } catch {
@@ -215,5 +213,5 @@ async function tierD_edgeCached(args: {
   edgeCache?: () => Promise<RankedCandidate[]>;
 }): Promise<RoutingRecommendation> {
   const candidates = args.edgeCache ? await args.edgeCache().catch(() => []) : [];
-  return { tier: "D_edge_cached_fallback", candidates, generatedAt: args.generatedAt, caseId: args.caseId };
+  return { tier: assignDegradationTier("edge_cached_fallback"), candidates, generatedAt: args.generatedAt, caseId: args.caseId };
 }

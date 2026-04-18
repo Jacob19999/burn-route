@@ -35,7 +35,7 @@ interface TransferPdfProps {
 
 export function TransferPdf({ caseId, caseInput, recommendation, fields }: TransferPdfProps) {
   const top3 = recommendation.candidates.slice(0, 3);
-  const isTierB = recommendation.tier === "B_partial_match";
+  const isTierB = recommendation.tier.charAt(0) === "B";
   return (
     <Document>
       <Page size="LETTER" style={styles.page}>

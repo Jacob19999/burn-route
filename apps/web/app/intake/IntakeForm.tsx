@@ -651,21 +651,22 @@ function BriefingPanel({ docs, loading }: { docs: DocumentsResponse | null; load
 }
 
 function tierBanner(tier: string): { title: string; body: string; className: string } | null {
-  if (tier === "B_partial_match") {
+  const letter = tier.charAt(0);
+  if (letter === "B") {
     return {
       title: "No ideal match",
       body: "Closest capable facilities shown — call to confirm capacity before transfer.",
       className: "border-amber-200 bg-amber-50 text-amber-900",
     };
   }
-  if (tier === "C_no_clinical_params") {
+  if (letter === "C") {
     return {
       title: "Location only",
       body: "No clinical parameters provided. Ranked by proximity. Complete clinical fields to get a criteria-based match.",
       className: "border-sky-200 bg-sky-50 text-sky-900",
     };
   }
-  if (tier === "D_edge_cached_fallback") {
+  if (letter === "D") {
     return {
       title: "System degraded",
       body: "These are national reference centers — confirm capacity by phone before transfer.",

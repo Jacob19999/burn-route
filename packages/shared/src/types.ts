@@ -44,7 +44,7 @@ export interface ResolvedCase extends Omit<CaseInput, "patientLocation"> {
   caseId: string;
 }
 
-export type DegradationTier = "A_full_match" | "B_partial_match" | "C_no_clinical_params" | "D_edge_cached_fallback";
+export type DegradationTier = "A" | "B" | "C" | "D";
 
 export interface RankedCandidate {
   hospitalId: string;
