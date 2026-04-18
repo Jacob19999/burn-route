@@ -84,8 +84,17 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   const db = supabaseService();
   const meta = call.metadata ?? {};
-  const caseId = (meta.case_id as string) ?? null;
-  const hospitalId = (meta.hospital_id as string) ?? null;
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const maybeUuid = (v: unknown): string | null => typeof v === "string" && UUID_RE.test(v) ? v : null;
+  let caseId = maybeUuid(meta.case_id);
+  const hospitalId = maybeUuid(meta.hospital_id);
+
+  // FK-safe: only keep case_id if the row actually exists in `cases`.
+  if (caseId) {
+    const { data: exists } = await db.from("cases").select("id").eq("id", caseId).limit(1);
+    if (!exists || exists.length === 0) caseId = null;
+  }
+
   const outcome = payload.event === "call_analyzed" ? outcomeFromAnalysis(call) : null;
 
   const callRow = {
