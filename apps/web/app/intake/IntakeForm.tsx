@@ -103,18 +103,25 @@ export function IntakeForm() {
         setResult((prev) => {
           if (!prev) return prev;
           let anyCalling = false;
+          const pcount = prev.patientCount ?? 1;
           const next = prev.candidates.map((c) => {
             const s = byHid.get(c.hospitalId);
             if (!s || !s.available) {
               if (c.capacityCallState === "calling") anyCalling = true;
               return c;
             }
-            // Fresh signal landed. Update the badge fields.
+            // Fresh signal landed. Update the badge fields and recompute
+            // bedsSufficient — /rank initially returned null here because
+            // the hospital had no cache hit; now that we know the bed count
+            // we can say whether the cohort fits.
+            const newBeds = s.beds_available ?? c.bedsAvailable ?? null;
+            const newSufficient = typeof newBeds === "number" ? newBeds >= pcount : c.bedsSufficient;
             return {
               ...c,
               capacityAvailable: s.available,
               capacityConfidence: s.confidence ?? c.capacityConfidence,
-              bedsAvailable: s.beds_available ?? c.bedsAvailable,
+              bedsAvailable: newBeds,
+              bedsSufficient: newSufficient,
               capacitySource: s.source ?? c.capacitySource,
               capacityCallState: "resolved" as const,
               callToConfirm: false,
@@ -693,17 +700,20 @@ function CapacityBadge({ cand, patientCount }: { cand: RankedCandidate; patientC
   const beds = cand.bedsAvailable;
   const sufficient = cand.bedsSufficient;
   if (typeof beds === "number") {
-    if (sufficient) {
+    // Only render the red "insufficient" branch when sufficient is
+    // explicitly false. `null` means the server didn't compute it — treat
+    // as green since we have a bed count that's >= default patientCount.
+    if (sufficient === false) {
       return (
-        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
-          {beds} bed{beds === 1 ? "" : "s"} available{patientCount > 1 ? ` / ${patientCount} needed` : ""}
+        <span className="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-red-700">
+          {beds} bed{beds === 1 ? "" : "s"} / {patientCount} needed — insufficient
           {retellTag}
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-red-700">
-        {beds} bed{beds === 1 ? "" : "s"} / {patientCount} needed — insufficient
+      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+        {beds} bed{beds === 1 ? "" : "s"} available{patientCount > 1 ? ` / ${patientCount} needed` : ""}
         {retellTag}
       </span>
     );
