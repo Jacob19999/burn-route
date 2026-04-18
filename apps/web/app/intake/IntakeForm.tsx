@@ -8,7 +8,11 @@ interface RankedCandidate {
   location: { lat: number; lng: number };
   capabilityScore: number;
   transportMinutes: number;
+  transportMode: "ground" | "air";
   reasoning: string;
+  capacityConfidence?: number;
+  capacityAvailable?: string;
+  callToConfirm?: boolean;
 }
 
 interface RoutingRecommendation {
@@ -19,10 +23,15 @@ interface RoutingRecommendation {
 }
 
 const MECHANISMS = ["flame", "scald", "chemical", "electrical", "contact", "inhalation", "other"] as const;
+type LocationMode = "zip" | "city" | "address";
 
 export function IntakeForm() {
-  const [lat, setLat] = useState("");
-  const [lng, setLng] = useState("");
+  const [mode, setMode] = useState<LocationMode>("zip");
+  const [zip, setZip] = useState("");
+  const [city, setCity] = useState("");
+  const [stateCode, setStateCode] = useState("");
+  const [address, setAddress] = useState("");
+
   const [age, setAge] = useState("");
   const [tbsa, setTbsa] = useState("");
   const [mechanism, setMechanism] = useState<(typeof MECHANISMS)[number]>("flame");
@@ -32,15 +41,20 @@ export function IntakeForm() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RoutingRecommendation | null>(null);
 
+  function patientLocationPayload() {
+    if (mode === "zip") return { zip };
+    if (mode === "city") return { city, state: stateCode.toUpperCase() };
+    return { address };
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setResult(null);
     setLoading(true);
-
     try {
       const body = {
-        patientLocation: { lat: Number(lat), lng: Number(lng) },
+        patientLocation: patientLocationPayload(),
         ageYears: Number(age),
         tbsaPercent: Number(tbsa),
         mechanism,
@@ -56,11 +70,8 @@ export function IntakeForm() {
         body: JSON.stringify(body),
       });
       const data = await res.json();
-      if (!res.ok) {
-        setError(data.error ?? `HTTP ${res.status}`);
-      } else {
-        setResult(data as RoutingRecommendation);
-      }
+      if (!res.ok) setError(data.error ?? `HTTP ${res.status}`);
+      else setResult(data as RoutingRecommendation);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -71,9 +82,19 @@ export function IntakeForm() {
   function useMyLocation() {
     if (typeof navigator === "undefined" || !navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLat(pos.coords.latitude.toFixed(4));
-        setLng(pos.coords.longitude.toFixed(4));
+      async (pos) => {
+        // Reverse-geocode to a ZIP via the Census geographies endpoint.
+        try {
+          const url = `https://geocoding.geo.census.gov/geocoder/geographies/coordinates?x=${pos.coords.longitude}&y=${pos.coords.latitude}&benchmark=Public_AR_Current&vintage=Current_Current&format=json`;
+          const r = await fetch(url);
+          const j = (await r.json()) as { result?: { geographies?: { "2020 Census ZIP Code Tabulation Areas"?: Array<{ GEOID: string }> } } };
+          const zipHit = j.result?.geographies?.["2020 Census ZIP Code Tabulation Areas"]?.[0]?.GEOID;
+          if (zipHit) {
+            setMode("zip");
+            setZip(zipHit);
+            return;
+          }
+        } catch { /* ignore */ }
       },
       () => {},
       { enableHighAccuracy: false, timeout: 5000 },
@@ -83,32 +104,77 @@ export function IntakeForm() {
   return (
     <div className="space-y-6">
       <form onSubmit={onSubmit} className="grid gap-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="grid grid-cols-2 gap-4">
-          <Field label="Patient latitude" hint="e.g. 46.0">
+        <div>
+          <div className="mb-2 text-sm font-medium text-slate-700">Patient location</div>
+          <div className="mb-3 inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
+            {(["zip", "city", "address"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMode(m)}
+                className={`rounded px-3 py-1.5 capitalize transition ${
+                  mode === m ? "bg-white shadow text-slate-900" : "text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+          {mode === "zip" && (
+            <div className="flex gap-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]{5}"
+                maxLength={5}
+                required
+                autoFocus
+                placeholder="e.g. 59101"
+                value={zip}
+                onChange={(e) => setZip(e.target.value)}
+                className="input flex-1"
+              />
+              <button
+                type="button"
+                onClick={useMyLocation}
+                className="rounded-md border border-slate-200 px-3 py-2 text-xs text-burn-700 hover:bg-slate-50"
+              >
+                use my location
+              </button>
+            </div>
+          )}
+          {mode === "city" && (
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="text"
+                required
+                placeholder="City"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                className="input col-span-2"
+              />
+              <input
+                type="text"
+                required
+                placeholder="ST"
+                maxLength={2}
+                value={stateCode}
+                onChange={(e) => setStateCode(e.target.value)}
+                className="input uppercase"
+              />
+            </div>
+          )}
+          {mode === "address" && (
             <input
-              type="number"
-              step="any"
+              type="text"
               required
-              autoFocus
-              value={lat}
-              onChange={(e) => setLat(e.target.value)}
+              placeholder="123 Main St, Billings, MT 59101"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
               className="input"
             />
-          </Field>
-          <Field label="Patient longitude" hint="e.g. -107.0">
-            <input
-              type="number"
-              step="any"
-              required
-              value={lng}
-              onChange={(e) => setLng(e.target.value)}
-              className="input"
-            />
-          </Field>
+          )}
         </div>
-        <button type="button" onClick={useMyLocation} className="self-start text-xs text-burn-700 hover:underline">
-          use my location
-        </button>
 
         <div className="grid grid-cols-2 gap-4">
           <Field label="Age (years)">
@@ -173,7 +239,9 @@ export function IntakeForm() {
       </form>
 
       {error && (
-        <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-900">Error: {error}</div>
+        <div className="rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+          Error: {error}
+        </div>
       )}
 
       {result && <Results result={result} />}
@@ -213,12 +281,41 @@ function Results({ result }: { result: RoutingRecommendation }) {
               {c.name}
             </h3>
             <div className="text-xs text-slate-400">
-              score {c.capabilityScore} · ~{c.transportMinutes} mi
+              score {c.capabilityScore} · ~{c.transportMinutes} min {c.transportMode}
             </div>
+          </div>
+          <div className="mt-1 flex gap-2 text-xs">
+            <CapacityBadge cand={c} />
           </div>
           <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.reasoning}</p>
         </article>
       ))}
     </div>
   );
+}
+
+function CapacityBadge({ cand }: { cand: RankedCandidate }) {
+  const avail = cand.capacityAvailable;
+  if (avail === "available") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+        beds available ({Math.round((cand.capacityConfidence ?? 0) * 100)}% confidence)
+      </span>
+    );
+  }
+  if (avail === "full") {
+    return (
+      <span className="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-red-700">
+        no beds available
+      </span>
+    );
+  }
+  if (cand.callToConfirm) {
+    return (
+      <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-amber-700">
+        call to confirm
+      </span>
+    );
+  }
+  return null;
 }
