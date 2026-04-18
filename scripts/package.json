@@ -15,9 +15,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-lambda": "^3.705.0",
+    "@aws-sdk/client-secrets-manager": "^3.1032.0",
     "@triaggent/shared": "workspace:*",
     "@triaggent/voice-agents": "workspace:*",
-    "@aws-sdk/client-lambda": "^3.705.0",
     "csv-parse": "^5.6.0",
     "dotenv": "^16.4.7",
     "zod": "^3.24.1"

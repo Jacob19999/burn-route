@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { auth } from "@clerk/nextjs/server";
 import { CaseInputSchema, supabaseService, resolveLocation } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack } from "@triaggent/criteria-pack-burn";
@@ -59,7 +60,13 @@ export async function POST(req: Request) {
       const hit = caps.get(c.hospitalId);
       return { ...c, capacityConfidence: hit?.confidence ?? 0, capacityAvailable: hit?.available ?? "unknown", callToConfirm: !hit };
     });
-    return NextResponse.json({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source } });
+    // Physician identity (audit trail per Triaggent.md L569). Null in demo mode.
+    let physicianId: string | null = null;
+    try {
+      const { userId } = await auth();
+      physicianId = userId;
+    } catch { /* Clerk not configured — run as single-session */ }
+    return NextResponse.json({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source }, physicianId });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: "rank pipeline failed", message }, { status: 500 });

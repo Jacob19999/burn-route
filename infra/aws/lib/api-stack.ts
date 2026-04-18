@@ -111,6 +111,20 @@ export class ApiStack extends Stack {
       environment: runtimeEnv,
     });
 
+    // Secrets Manager read access for all Triaggent Lambdas. Per Triaggent.md
+    // L569: API keys live in Secrets Manager. Env vars remain populated at
+    // deploy time so existing code paths work; the IAM policy unblocks runtime
+    // fetching when we migrate each handler to read from the secret directly.
+    const secretArn = `arn:aws:secretsmanager:${this.region}:${this.account}:secret:triaggent/production-*`;
+    const secretsRead = new PolicyStatement({
+      effect: Effect.ALLOW,
+      actions: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
+      resources: [secretArn],
+    });
+    for (const fn of [healthFn, rankFn, retellWebhookFn, documentsFn, nearestFn, fallbackFn]) {
+      fn.addToRolePolicy(secretsRead);
+    }
+
     // S3 + KMS permissions for writing voice MP3 + transfer PDFs to our
     // SSE-KMS buckets provisioned in StorageStack.
     documentsFn.addToRolePolicy(new PolicyStatement({

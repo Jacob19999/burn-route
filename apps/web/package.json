@@ -11,6 +11,7 @@
     "clean": "rm -rf .next .turbo"
   },
   "dependencies": {
+    "@clerk/nextjs": "^7.2.3",
     "@next/env": "^14.2.18",
     "@triaggent/capability-registry": "workspace:*",
     "@triaggent/criteria-pack-burn": "workspace:*",
