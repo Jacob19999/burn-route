@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LocationInputSchema } from "./geocode.js";
 
 export const LatLngSchema = z.object({
   lat: z.number().min(-90).max(90),
@@ -11,6 +12,8 @@ export const CapabilityTagSchema = z.enum([
   "pediatric_burn",
   "level_1_trauma",
   "level_2_trauma",
+  "pediatric_trauma_l1",
+  "pediatric_trauma_l2",
   "comprehensive_stroke",
   "primary_stroke",
   "stemi_receiving",
@@ -18,8 +21,10 @@ export const CapabilityTagSchema = z.enum([
 ]);
 export type CapabilityTag = z.infer<typeof CapabilityTagSchema>;
 
+// Case input accepts any of the EMT-friendly location formats (ZIP/city/address/latlng).
+// The rank handler resolves to lat/lng before invoking the routing engine.
 export const CaseInputSchema = z.object({
-  patientLocation: LatLngSchema,
+  patientLocation: LocationInputSchema,
   ageYears: z.number().int().nonnegative(),
   weightKg: z.number().positive().optional(),
   tbsaPercent: z.number().min(0).max(100),
@@ -29,6 +34,12 @@ export const CaseInputSchema = z.object({
   notes: z.string().max(2000).optional(),
 });
 export type CaseInput = z.infer<typeof CaseInputSchema>;
+
+// Resolved case — lat/lng guaranteed. Used internally by the routing engine.
+export interface ResolvedCase extends Omit<CaseInput, "patientLocation"> {
+  patientLocation: LatLng;
+  caseId: string;
+}
 
 export type DegradationTier = "A_full_match" | "B_partial_match" | "C_no_clinical_params" | "D_edge_cached_fallback";
 

@@ -1,6 +1,6 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { randomUUID } from "node:crypto";
-import { CaseInputSchema, supabaseService } from "@triaggent/shared";
+import { CaseInputSchema, supabaseService, resolveLocation } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
@@ -44,9 +44,16 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const parsed = CaseInputSchema.safeParse(payload);
   if (!parsed.success) return bad(422, "validation failed", parsed.error.flatten());
 
+  const resolved = await resolveLocation(parsed.data.patientLocation);
+  if (!resolved) return bad(422, "could not resolve patient location", { input: parsed.data.patientLocation });
+
   const caseId = randomUUID();
   try {
-    const recommendation = await engine.rank({ ...parsed.data, caseId });
+    const recommendation = await engine.rank({
+      ...parsed.data,
+      patientLocation: { lat: resolved.lat, lng: resolved.lng },
+      caseId,
+    });
 
     // Enrich with capacity-cache hits
     const caps = await lookupCapacitySignals(recommendation.candidates.map((c) => c.hospitalId));

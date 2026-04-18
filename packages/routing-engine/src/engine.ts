@@ -1,4 +1,4 @@
-import type { CaseInput, DegradationTier, RankedCandidate, RoutingRecommendation } from "@triaggent/shared";
+import type { CaseInput, ResolvedCase, DegradationTier, RankedCandidate, RoutingRecommendation } from "@triaggent/shared";
 import type { CandidateContext, CapabilityRegistry, CriteriaPack, RoutingEngine, TransportCalculator, TransportEstimate } from "./index.js";
 
 const DEFAULT_RADII_MILES = [100, 200, 400, 800];
@@ -16,7 +16,7 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
 ): RoutingEngine {
   const { pack, registry, transport, edgeCache } = deps;
 
-  async function rank(input: CaseInput & { caseId: string }): Promise<RoutingRecommendation> {
+  async function rank(input: ResolvedCase): Promise<RoutingRecommendation> {
     const generatedAt = new Date().toISOString();
     let tier: DegradationTier = "A_full_match";
 
@@ -143,7 +143,7 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
 // Tier C — location-only: no clinical input, surface nearest ABA/trauma centers.
 // ——————————————————————————————————————————————————————————————
 async function tierC_locationOnly(args: {
-  input: CaseInput & { caseId: string };
+  input: ResolvedCase;
   caseId: string;
   generatedAt: string;
   registry: CapabilityRegistry;

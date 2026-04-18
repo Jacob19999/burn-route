@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { CaseInputSchema, supabaseService } from "@triaggent/shared";
+import { CaseInputSchema, supabaseService, resolveLocation } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
@@ -29,8 +29,16 @@ export async function POST(req: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: "validation failed", details: parsed.error.flatten() }, { status: 422 });
   }
+  const resolved = await resolveLocation(parsed.data.patientLocation);
+  if (!resolved) {
+    return NextResponse.json({ error: "could not resolve patient location", input: parsed.data.patientLocation }, { status: 422 });
+  }
   try {
-    const recommendation = await engine.rank({ ...parsed.data, caseId: randomUUID() });
+    const recommendation = await engine.rank({
+      ...parsed.data,
+      patientLocation: { lat: resolved.lat, lng: resolved.lng },
+      caseId: randomUUID(),
+    });
 
     // Enrich with fresh capacity_signals (cache-only; full cascade runs in capacity-worker)
     const ids = recommendation.candidates.map((c) => c.hospitalId);

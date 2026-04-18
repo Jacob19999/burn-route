@@ -1,4 +1,4 @@
-import type { CaseInput, CapabilityTag, DegradationTier, RankedCandidate, RoutingRecommendation, LatLng } from "@triaggent/shared";
+import type { CaseInput, ResolvedCase, CapabilityTag, DegradationTier, RankedCandidate, RoutingRecommendation, LatLng } from "@triaggent/shared";
 
 export interface CriteriaPack<TCase = unknown> {
   readonly specialty: string;
@@ -52,9 +52,9 @@ export interface CapacityProvider {
 }
 
 export interface RoutingEngine {
-  rank(input: CaseInput & { caseId: string }): Promise<RoutingRecommendation>;
+  rank(input: ResolvedCase): Promise<RoutingRecommendation>;
   fallbackTier(reason: string): DegradationTier;
 }
 
-export type { CaseInput, CapabilityTag, DegradationTier, RankedCandidate, RoutingRecommendation, LatLng };
+export type { CaseInput, ResolvedCase, CapabilityTag, DegradationTier, RankedCandidate, RoutingRecommendation, LatLng };
 export { createRoutingEngine } from "./engine.js";

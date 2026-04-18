@@ -1,0 +1,66 @@
+import { z } from "zod";
+import zipCentroids from "./zip-centroids.json" with { type: "json" };
+
+// Resolves EMT-friendly location input to {lat,lng}. Hospitals carry lat/lng
+// from import time; this translates runtime patient input so PostGIS can do
+// radius math. ZIP centroids (33k) ship inside the Lambda bundle so the
+// common path is zero-network.
+
+const CENSUS_ONELINE = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress";
+const centroids = zipCentroids as unknown as Record<string, [number, number]>;
+
+export const LatLngInputSchema = z.object({ lat: z.number(), lng: z.number() });
+export const ZipInputSchema = z.object({ zip: z.string().min(3) });
+export const CityStateInputSchema = z.object({ city: z.string().min(1), state: z.string().length(2) });
+export const AddressInputSchema = z.object({ address: z.string().min(3) });
+
+export const LocationInputSchema = z.union([
+  LatLngInputSchema,
+  ZipInputSchema,
+  CityStateInputSchema,
+  AddressInputSchema,
+]);
+
+export type LocationInput = z.infer<typeof LocationInputSchema>;
+
+export interface ResolvedLocation {
+  lat: number;
+  lng: number;
+  source: "latlng" | "zip_centroid" | "census_oneline";
+  rawInput: LocationInput;
+}
+
+export function resolveZip(zip: string): ResolvedLocation | null {
+  const clean = zip.replace(/\D/g, "").slice(0, 5).padStart(5, "0");
+  const hit = centroids[clean];
+  if (!hit) return null;
+  return { lat: hit[0], lng: hit[1], source: "zip_centroid", rawInput: { zip: clean } };
+}
+
+async function resolveCensusOneLine(address: string): Promise<{ lat: number; lng: number } | null> {
+  const url = `${CENSUS_ONELINE}?address=${encodeURIComponent(address)}&benchmark=Public_AR_Current&format=json`;
+  const res = await fetch(url);
+  if (!res.ok) return null;
+  const data = (await res.json()) as { result?: { addressMatches?: Array<{ coordinates: { x: number; y: number } }> } };
+  const match = data.result?.addressMatches?.[0];
+  if (!match) return null;
+  return { lat: match.coordinates.y, lng: match.coordinates.x };
+}
+
+export async function resolveLocation(input: LocationInput): Promise<ResolvedLocation | null> {
+  if ("lat" in input && "lng" in input) {
+    return { lat: input.lat, lng: input.lng, source: "latlng", rawInput: input };
+  }
+  if ("zip" in input) {
+    return resolveZip(input.zip);
+  }
+  if ("address" in input) {
+    const c = await resolveCensusOneLine(input.address);
+    return c ? { ...c, source: "census_oneline", rawInput: input } : null;
+  }
+  if ("city" in input && "state" in input) {
+    const c = await resolveCensusOneLine(`${input.city}, ${input.state}`);
+    return c ? { ...c, source: "census_oneline", rawInput: input } : null;
+  }
+  return null;
+}
