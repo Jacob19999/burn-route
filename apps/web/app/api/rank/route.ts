@@ -59,9 +59,35 @@ export async function POST(req: Request) {
       const hit = caps.get(c.hospitalId);
       return { ...c, capacityConfidence: hit?.confidence ?? 0, capacityAvailable: hit?.available ?? "unknown", callToConfirm: !hit };
     });
-    // Physician identity wiring removed for demo-mode Clerk-off path.
-    // See docs/security-posture.md — physicianId plumbing returns when Clerk provisioned.
-    return NextResponse.json({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source } });
+    // Physician identity: Clerk userId when provisioned (MD L568); null in demo mode.
+    let physicianId: string | null = null;
+    if (process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
+      try {
+        const { auth } = await import("@clerk/nextjs/server");
+        const a = await auth();
+        physicianId = a.userId;
+      } catch { /* Clerk hiccup — run as single-session */ }
+    }
+
+    // Persist case row per MD L226. Fire-and-forget so a DB hiccup never blocks the response.
+    const caseId = recommendation.caseId;
+    supabaseService().from("cases").upsert({
+      id: caseId,
+      created_by: physicianId,
+      age_years: parsed.data.ageYears,
+      weight_kg: parsed.data.weightKg ?? null,
+      tbsa_percent: parsed.data.tbsaPercent,
+      mechanism: parsed.data.mechanism,
+      inhalation_injury: parsed.data.inhalationInjury,
+      comorbidities: parsed.data.comorbidities,
+      notes: parsed.data.notes ?? null,
+      patient_location: `SRID=4326;POINT(${resolved.lng} ${resolved.lat})`,
+      degradation_tier: recommendation.tier,
+      recommended_hospital_id: recommendation.candidates[0]?.hospitalId ?? null,
+      status: "routed",
+    }).then(() => {}, () => {});
+
+    return NextResponse.json({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source }, physicianId });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: "rank pipeline failed", message }, { status: 500 });

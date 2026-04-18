@@ -6,6 +6,7 @@ import { burnPack } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry, edgeCacheProvider } from "@triaggent/capability-registry";
 import { dualModeTransport } from "@triaggent/transport";
 import { ok, bad } from "../lib/response.js";
+import { logger } from "../lib/logger.js";
 
 const engine = createRoutingEngine({
   pack: burnPack,
@@ -49,6 +50,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   if (!resolved) return bad(422, "could not resolve patient location", { input: parsed.data.patientLocation });
 
   const caseId = randomUUID();
+  logger.appendKeys({ caseId });
+  logger.info("rank_request", { mechanism: parsed.data.mechanism, tbsa: parsed.data.tbsaPercent, age: parsed.data.ageYears });
   try {
     const recommendation = await engine.rank({
       ...parsed.data,
@@ -68,10 +71,40 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       };
     });
 
+    // Persist case row per MD L226 ("every case logged to Supabase"). Fire-and-forget:
+    // a Supabase hiccup should never break the rank response during an emergency.
+    persistCase({ caseId, input: parsed.data, resolved, recommendation }).catch((e) => logger.warn("persist_case_failed", { err: String(e) }));
+
+    logger.info("rank_response", { tier: recommendation.tier, candidates: enriched.length });
     return ok({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source } });
   } catch (err) {
     // Tier D: pipeline failure — serve edge-cached static list.
+    logger.error("rank_pipeline_failed", { err: err instanceof Error ? err.message : String(err) });
     const rec = await engine.fallback("registry_failure", caseId);
+    persistCase({ caseId, input: parsed.data, resolved, recommendation: rec }).catch((e) => logger.warn("persist_case_failed", { err: String(e) }));
     return ok({ ...rec, candidates: rec.candidates.map((c) => ({ ...c, capacityAvailable: "unknown", callToConfirm: true })), error: err instanceof Error ? err.message : String(err) });
   }
 };
+
+async function persistCase(args: {
+  caseId: string;
+  input: import("@triaggent/shared").CaseInput;
+  resolved: { lat: number; lng: number };
+  recommendation: import("@triaggent/shared").RoutingRecommendation;
+}): Promise<void> {
+  const topId = args.recommendation.candidates[0]?.hospitalId ?? null;
+  await supabaseService().from("cases").upsert({
+    id: args.caseId,
+    age_years: args.input.ageYears,
+    weight_kg: args.input.weightKg ?? null,
+    tbsa_percent: args.input.tbsaPercent,
+    mechanism: args.input.mechanism,
+    inhalation_injury: args.input.inhalationInjury,
+    comorbidities: args.input.comorbidities,
+    notes: args.input.notes ?? null,
+    patient_location: `SRID=4326;POINT(${args.resolved.lng} ${args.resolved.lat})`,
+    degradation_tier: args.recommendation.tier,
+    recommended_hospital_id: topId,
+    status: "routed",
+  });
+}

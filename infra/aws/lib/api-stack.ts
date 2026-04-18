@@ -111,6 +111,17 @@ export class ApiStack extends Stack {
       environment: runtimeEnv,
     });
 
+    const documentsTierCFn = new NodejsFunction(this, "DocumentsTierCFn", {
+      entry: `${docsRoot}/tierc.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 1024,                 // PDF only, no TTS
+      timeout: Duration.seconds(30),
+      bundling,
+      environment: runtimeEnv,
+    });
+
     // Secrets Manager read access for all Triaggent Lambdas. Per Triaggent.md
     // L569: API keys live in Secrets Manager. Env vars remain populated at
     // deploy time so existing code paths work; the IAM policy unblocks runtime
@@ -121,25 +132,27 @@ export class ApiStack extends Stack {
       actions: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
       resources: [secretArn],
     });
-    for (const fn of [healthFn, rankFn, retellWebhookFn, documentsFn, nearestFn, fallbackFn]) {
+    for (const fn of [healthFn, rankFn, retellWebhookFn, documentsFn, documentsTierCFn, nearestFn, fallbackFn]) {
       fn.addToRolePolicy(secretsRead);
     }
 
     // S3 + KMS permissions for writing voice MP3 + transfer PDFs to our
     // SSE-KMS buckets provisioned in StorageStack.
-    documentsFn.addToRolePolicy(new PolicyStatement({
-      effect: Effect.ALLOW,
-      actions: ["s3:PutObject", "s3:GetObject"],
-      resources: [
-        `arn:aws:s3:::triaggent-voice-${this.account}-${this.region}/*`,
-        `arn:aws:s3:::triaggent-docs-${this.account}-${this.region}/*`,
-      ],
-    }));
-    documentsFn.addToRolePolicy(new PolicyStatement({
-      effect: Effect.ALLOW,
-      actions: ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"],
-      resources: [`arn:aws:kms:${this.region}:${this.account}:alias/triaggent`, `arn:aws:kms:${this.region}:${this.account}:key/*`],
-    }));
+    for (const fn of [documentsFn, documentsTierCFn]) {
+      fn.addToRolePolicy(new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ["s3:PutObject", "s3:GetObject"],
+        resources: [
+          `arn:aws:s3:::triaggent-voice-${this.account}-${this.region}/*`,
+          `arn:aws:s3:::triaggent-docs-${this.account}-${this.region}/*`,
+        ],
+      }));
+      fn.addToRolePolicy(new PolicyStatement({
+        effect: Effect.ALLOW,
+        actions: ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"],
+        resources: [`arn:aws:kms:${this.region}:${this.account}:alias/triaggent`, `arn:aws:kms:${this.region}:${this.account}:key/*`],
+      }));
+    }
 
     const api = new HttpApi(this, "TriaggentHttpApi", {
       apiName: "triaggent-api",
@@ -184,6 +197,12 @@ export class ApiStack extends Stack {
       path: "/render-documents",
       methods: [HttpMethod.POST],
       integration: new HttpLambdaIntegration("DocsInt", documentsFn),
+    });
+
+    api.addRoutes({
+      path: "/render-documents-tierc",
+      methods: [HttpMethod.POST],
+      integration: new HttpLambdaIntegration("DocsTierCInt", documentsTierCFn),
     });
 
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });

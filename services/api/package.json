@@ -10,10 +10,11 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@triaggent/shared": "workspace:*",
-    "@triaggent/routing-engine": "workspace:*",
+    "@aws-lambda-powertools/logger": "^2.33.0",
     "@triaggent/capability-registry": "workspace:*",
     "@triaggent/criteria-pack-burn": "workspace:*",
+    "@triaggent/routing-engine": "workspace:*",
+    "@triaggent/shared": "workspace:*",
     "@triaggent/transport": "workspace:*",
     "@triaggent/voice-agents": "workspace:*",
     "zod": "^3.24.1"

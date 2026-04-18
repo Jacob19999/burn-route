@@ -327,6 +327,9 @@ importers:
 
   services/api:
     dependencies:
+      '@aws-lambda-powertools/logger':
+        specifier: ^2.33.0
+        version: 2.33.0
       '@triaggent/capability-registry':
         specifier: workspace:*
         version: link:../../packages/capability-registry
@@ -483,6 +486,20 @@ packages:
 
   '@aws-crypto/util@5.2.0':
     resolution: {integrity: sha512-4RkU9EsI6ZpBve5fseQlGNUWKMa1RLPQ1dnjnQoe07ldfIzcsGb5hC5W0Dm7u423KWzawlrpbjXBrXCEv9zazQ==}
+
+  '@aws-lambda-powertools/commons@2.33.0':
+    resolution: {integrity: sha512-cXGfWT4FXtLO7Ny/shep6V/xYzgVN7hvukOA0bTa4nlg2GWiQsPoBoKvCEcfQ9I8GIS0tPyDfRkdx80SvA7LpA==}
+
+  '@aws-lambda-powertools/logger@2.33.0':
+    resolution: {integrity: sha512-ejkgit7O8yrhu5Mbx8fBAd3lykBNtYsVzFSR653Sh3d8ojpp8zo2OoARt3lKEK4cjHsKB/kUGbpzZcSYkR6Hvg==}
+    peerDependencies:
+      '@aws-lambda-powertools/jmespath': 2.33.0
+      '@middy/core': 4.x || 5.x || 6.x || 7.x
+    peerDependenciesMeta:
+      '@aws-lambda-powertools/jmespath':
+        optional: true
+      '@middy/core':
+        optional: true
 
   '@aws-sdk/client-lambda@3.1032.0':
     resolution: {integrity: sha512-HLNMYSus976SNtEl9w9HKDmW5rY61FlnBZdux63tUVDuIk82ycF31ZktigEBz0D0rtc7wi1WulpqJHyT8s6jxg==}
@@ -3364,6 +3381,15 @@ snapshots:
       '@aws-sdk/types': 3.973.8
       '@smithy/util-utf8': 2.3.0
       tslib: 2.8.1
+
+  '@aws-lambda-powertools/commons@2.33.0':
+    dependencies:
+      '@aws/lambda-invoke-store': 0.2.4
+
+  '@aws-lambda-powertools/logger@2.33.0':
+    dependencies:
+      '@aws-lambda-powertools/commons': 2.33.0
+      '@aws/lambda-invoke-store': 0.2.4
 
   '@aws-sdk/client-lambda@3.1032.0':
     dependencies:

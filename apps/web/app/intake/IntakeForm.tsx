@@ -271,12 +271,18 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 
 function Results({ result }: { result: RoutingRecommendation }) {
+  const banner = tierBanner(result.tier);
   return (
     <div className="space-y-3">
       <div className="flex items-baseline justify-between">
         <h2 className="text-lg font-semibold text-slate-800">Ranked centers</h2>
         <span className="text-xs uppercase tracking-wide text-slate-400">tier {result.tier}</span>
       </div>
+      {banner && (
+        <div className={`rounded-md border p-3 text-sm ${banner.className}`}>
+          <strong>{banner.title}</strong> — {banner.body}
+        </div>
+      )}
       {result.candidates.length === 0 && (
         <div className="rounded-md border border-slate-200 bg-white p-4 text-sm text-slate-500">
           No candidates returned. Pipeline degraded to {result.tier}.
@@ -304,6 +310,31 @@ function Results({ result }: { result: RoutingRecommendation }) {
       ))}
     </div>
   );
+}
+
+function tierBanner(tier: string): { title: string; body: string; className: string } | null {
+  if (tier === "B_partial_match") {
+    return {
+      title: "No ideal match",
+      body: "Closest capable facilities shown — call to confirm capacity before transfer.",
+      className: "border-amber-200 bg-amber-50 text-amber-900",
+    };
+  }
+  if (tier === "C_no_clinical_params") {
+    return {
+      title: "Location only",
+      body: "No clinical parameters provided. Ranked by proximity. Complete clinical fields to get a criteria-based match.",
+      className: "border-sky-200 bg-sky-50 text-sky-900",
+    };
+  }
+  if (tier === "D_edge_cached_fallback") {
+    return {
+      title: "System degraded",
+      body: "These are national reference centers — confirm capacity by phone before transfer.",
+      className: "border-red-200 bg-red-50 text-red-900",
+    };
+  }
+  return null;
 }
 
 function CapacityBadge({ cand }: { cand: RankedCandidate }) {

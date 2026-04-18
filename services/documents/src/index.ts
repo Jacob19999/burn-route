@@ -49,6 +49,12 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const caseId = parsed.data.caseId ?? randomUUID();
   const db = supabaseService();
 
+  const recommendation = await engine.rank({
+    ...parsed.data,
+    patientLocation: { lat: resolved.lat, lng: resolved.lng },
+    caseId,
+  });
+
   if (parsed.data.ensureCaseRow) {
     await db.from("cases").upsert({
       id: caseId,
@@ -60,15 +66,11 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       comorbidities: parsed.data.comorbidities,
       notes: parsed.data.notes ?? null,
       patient_location: `SRID=4326;POINT(${resolved.lng} ${resolved.lat})`,
+      degradation_tier: recommendation.tier,
+      recommended_hospital_id: recommendation.candidates[0]?.hospitalId ?? null,
       status: "routed",
     });
   }
-
-  const recommendation = await engine.rank({
-    ...parsed.data,
-    patientLocation: { lat: resolved.lat, lng: resolved.lng },
-    caseId,
-  });
 
   const caseForOutputs = {
     ageYears: parsed.data.ageYears,

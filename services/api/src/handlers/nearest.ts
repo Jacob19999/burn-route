@@ -7,6 +7,7 @@ import { burnPack } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
 import { edgeCacheProvider } from "@triaggent/capability-registry";
 import { ok, bad } from "../lib/response.js";
+import { logger } from "../lib/logger.js";
 
 // Tier C endpoint — physician has a location, nothing clinical yet.
 // Returns nearest capable centers annotated with capability tags.
@@ -31,10 +32,13 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   if (!resolved) return bad(422, "could not resolve patient location");
 
   const caseId = randomUUID();
+  logger.appendKeys({ caseId, handler: "nearest" });
   try {
     const rec = await engine.nearest({ lat: resolved.lat, lng: resolved.lng }, caseId);
+    logger.info("nearest_response", { tier: rec.tier, candidates: rec.candidates.length });
     return ok(rec);
-  } catch {
+  } catch (err) {
+    logger.error("nearest_failed", { err: err instanceof Error ? err.message : String(err) });
     const rec = await engine.fallback("registry_failure", caseId);
     return ok(rec);
   }
