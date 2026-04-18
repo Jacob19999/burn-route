@@ -59,7 +59,7 @@ export async function POST(req: Request) {
       const hit = caps.get(c.hospitalId);
       return { ...c, capacityConfidence: hit?.confidence ?? 0, capacityAvailable: hit?.available ?? "unknown", callToConfirm: !hit };
     });
-    return NextResponse.json({ ...recommendation, candidates: enriched });
+    return NextResponse.json({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source } });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: "rank pipeline failed", message }, { status: 500 });

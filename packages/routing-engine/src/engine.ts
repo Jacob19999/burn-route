@@ -136,7 +136,31 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
     return "A_full_match";
   }
 
-  return { rank, fallbackTier };
+  async function nearest(patientLocation: import("@triaggent/shared").LatLng, caseId: string): Promise<RoutingRecommendation> {
+    const generatedAt = new Date().toISOString();
+    return tierC_locationOnly({
+      input: {
+        patientLocation,
+        caseId,
+        ageYears: 0,
+        tbsaPercent: 0,
+        mechanism: "other",
+        inhalationInjury: false,
+        comorbidities: [],
+      } as ResolvedCase,
+      caseId,
+      generatedAt,
+      registry,
+      edgeCache,
+    });
+  }
+
+  async function fallback(_reason: string, caseId: string): Promise<RoutingRecommendation> {
+    const generatedAt = new Date().toISOString();
+    return tierD_edgeCached({ caseId, generatedAt, edgeCache });
+  }
+
+  return { rank, nearest, fallback, fallbackTier };
 }
 
 // ——————————————————————————————————————————————————————————————
@@ -159,16 +183,19 @@ async function tierC_locationOnly(args: {
       if (pool.length > 0) {
         const candidates: RankedCandidate[] = pool
           .slice(0, MAX_CANDIDATES)
-          .map((c) => ({
-            hospitalId: c.hospitalId,
-            name: c.name,
-            location: c.location,
-            capabilityScore: 0,
-            capacityConfidence: 0,
-            transportMinutes: Math.round(c.distanceMiles),
-            transportMode: "ground",
-            reasoning: `${c.name} (${c.distanceMiles.toFixed(1)} mi). Clinical parameters were not provided; ranked by proximity only.`,
-          }));
+          .map((c) => {
+            const tags = c.capabilities.length > 0 ? c.capabilities.join(", ") : "no capability tags on file";
+            return {
+              hospitalId: c.hospitalId,
+              name: c.name,
+              location: c.location,
+              capabilityScore: 0,
+              capacityConfidence: 0,
+              transportMinutes: Math.round(c.distanceMiles),
+              transportMode: "ground",
+              reasoning: `${c.name} — ${c.distanceMiles.toFixed(1)} mi. Capabilities: ${tags}. No clinical parameters provided; ranked by proximity.`,
+            };
+          });
         return { tier: "C_no_clinical_params", candidates, generatedAt: args.generatedAt, caseId: args.caseId };
       }
     }

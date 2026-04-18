@@ -4,6 +4,7 @@ import { Runtime, Architecture } from "aws-cdk-lib/aws-lambda";
 import { HttpApi, HttpMethod, CorsHttpMethod, DomainName, ApiMapping } from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import { Certificate } from "aws-cdk-lib/aws-certificatemanager";
+import { PolicyStatement, Effect } from "aws-cdk-lib/aws-iam";
 import type { Construct } from "constructs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,8 +30,11 @@ export class ApiStack extends Stack {
       TINYFISH_API_KEY: process.env.TINYFISH_API_KEY ?? "",
       ELEVENLABS_API_KEY: process.env.ELEVENLABS_API_KEY ?? "",
       ELEVENLABS_VOICE_ID: process.env.ELEVENLABS_VOICE_ID ?? "",
-      SERVICE_VERSION: "0.4.0",
+      AWS_ACCOUNT_ID: this.account,
+      SERVICE_VERSION: "0.5.0",
     };
+
+    const docsRoot = resolve(__dirname, "../../../services/documents/src");
 
     const bundling = {
       format: OutputFormat.ESM,
@@ -63,6 +67,28 @@ export class ApiStack extends Stack {
       environment: runtimeEnv,
     });
 
+    const nearestFn = new NodejsFunction(this, "NearestFn", {
+      entry: `${apiRoot}/handlers/nearest.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 512,
+      timeout: Duration.seconds(15),
+      bundling,
+      environment: runtimeEnv,
+    });
+
+    const fallbackFn = new NodejsFunction(this, "FallbackFn", {
+      entry: `${apiRoot}/handlers/fallback-static.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 256,
+      timeout: Duration.seconds(5),
+      bundling,
+      environment: runtimeEnv,
+    });
+
     const retellWebhookFn = new NodejsFunction(this, "RetellWebhookFn", {
       entry: `${apiRoot}/handlers/retell-webhook.ts`,
       handler: "handler",
@@ -73,6 +99,33 @@ export class ApiStack extends Stack {
       bundling,
       environment: runtimeEnv,
     });
+
+    const documentsFn = new NodejsFunction(this, "DocumentsFn", {
+      entry: `${docsRoot}/index.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 1536,                 // PDF rendering + TTS round-trip
+      timeout: Duration.seconds(60),
+      bundling,
+      environment: runtimeEnv,
+    });
+
+    // S3 + KMS permissions for writing voice MP3 + transfer PDFs to our
+    // SSE-KMS buckets provisioned in StorageStack.
+    documentsFn.addToRolePolicy(new PolicyStatement({
+      effect: Effect.ALLOW,
+      actions: ["s3:PutObject", "s3:GetObject"],
+      resources: [
+        `arn:aws:s3:::triaggent-voice-${this.account}-${this.region}/*`,
+        `arn:aws:s3:::triaggent-docs-${this.account}-${this.region}/*`,
+      ],
+    }));
+    documentsFn.addToRolePolicy(new PolicyStatement({
+      effect: Effect.ALLOW,
+      actions: ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"],
+      resources: [`arn:aws:kms:${this.region}:${this.account}:alias/triaggent`, `arn:aws:kms:${this.region}:${this.account}:key/*`],
+    }));
 
     const api = new HttpApi(this, "TriaggentHttpApi", {
       apiName: "triaggent-api",
@@ -96,9 +149,27 @@ export class ApiStack extends Stack {
     });
 
     api.addRoutes({
+      path: "/nearest",
+      methods: [HttpMethod.POST],
+      integration: new HttpLambdaIntegration("NearestInt", nearestFn),
+    });
+
+    api.addRoutes({
+      path: "/fallback-static",
+      methods: [HttpMethod.GET],
+      integration: new HttpLambdaIntegration("FallbackInt", fallbackFn),
+    });
+
+    api.addRoutes({
       path: "/webhooks/retell",
       methods: [HttpMethod.POST],
       integration: new HttpLambdaIntegration("RetellWebhookInt", retellWebhookFn),
+    });
+
+    api.addRoutes({
+      path: "/render-documents",
+      methods: [HttpMethod.POST],
+      integration: new HttpLambdaIntegration("DocsInt", documentsFn),
     });
 
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });

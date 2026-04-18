@@ -12,7 +12,9 @@
   },
   "dependencies": {
     "@triaggent/shared": "workspace:*",
-    "@supabase/supabase-js": "^2.47.10"
+    "@supabase/supabase-js": "^2.47.10",
+    "@aws-sdk/client-s3": "^3.705.0",
+    "@aws-sdk/s3-request-presigner": "^3.705.0"
   },
   "devDependencies": { "typescript": "^5.6.3" }
 }

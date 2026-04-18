@@ -53,6 +53,8 @@ export interface CapacityProvider {
 
 export interface RoutingEngine {
   rank(input: ResolvedCase): Promise<RoutingRecommendation>;
+  nearest(patientLocation: LatLng, caseId: string): Promise<RoutingRecommendation>;
+  fallback(reason: string, caseId: string): Promise<RoutingRecommendation>;
   fallbackTier(reason: string): DegradationTier;
 }
 

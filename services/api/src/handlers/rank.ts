@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { CaseInputSchema, supabaseService, resolveLocation } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack } from "@triaggent/criteria-pack-burn";
-import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
+import { supabaseCapabilityRegistry, edgeCacheProvider } from "@triaggent/capability-registry";
 import { dualModeTransport } from "@triaggent/transport";
 import { ok, bad } from "../lib/response.js";
 
@@ -11,6 +11,7 @@ const engine = createRoutingEngine({
   pack: burnPack,
   registry: supabaseCapabilityRegistry(),
   transport: dualModeTransport(),
+  edgeCache: edgeCacheProvider(),
 });
 
 // Cache-only capacity lookup per MD L554. The full cascade (TinyFish + Retell)
@@ -67,9 +68,10 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       };
     });
 
-    return ok({ ...recommendation, candidates: enriched });
+    return ok({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source } });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return bad(500, "rank pipeline failed", { message });
+    // Tier D: pipeline failure — serve edge-cached static list.
+    const rec = await engine.fallback("registry_failure", caseId);
+    return ok({ ...rec, candidates: rec.candidates.map((c) => ({ ...c, capacityAvailable: "unknown", callToConfirm: true })), error: err instanceof Error ? err.message : String(err) });
   }
 };

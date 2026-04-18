@@ -1,0 +1,1299 @@
+{
+  "generatedAt": "2026-04-18T16:25:35.892Z",
+  "nationalAbaBurnCenters": [
+    {
+      "id": "e89554a1-7d55-45cf-9ac1-9481dbe96dd1",
+      "name": "Children's of Alabama (Children's of Alabama Burn Center)",
+      "phone": "+12056389100",
+      "state": "AL",
+      "city": "Birmingham",
+      "capability": "aba_verified_burn"
+    },
+    {
+      "id": "641ea906-7250-4700-b2d0-057c3c0d8d48",
+      "name": "Arkansas Children's Hospital (Arkansas Children's Hospital Burn Center)",
+      "phone": "+15013641323",
+      "state": "AR",
+      "city": "Little Rock",
+      "capability": "aba_verified_burn"
+    },
+    {
+      "id": "9d50ad68-9297-416a-ac96-ac4ff8631517",
+      "name": "Banner University Medical Center - Tucson (Burn Unit at Banner)",
+      "phone": "+15206940111",
+      "state": "AZ",
+      "city": "Tucson",
+      "capability": "aba_verified_burn"
+    },
+    {
+      "id": "ebd8fa86-995b-4a03-a771-f67e960e1853",
+      "name": "Arrowhead Regional Medical Center (Edward G. Hirschman Burn Center)",
+      "phone": "+19095801000",
+      "state": "CA",
+      "city": "Colton",
+      "capability": "aba_verified_burn"
+    },
+    {
+      "id": "c77cae1e-8409-47ed-bac0-8f13ad860e80",
+      "name": "Children's Hospital Colorado (Children's Hospital Colorado Burn Center)",
+      "phone": "+17207771234",
+      "state": "CO",
+      "city": "Aurora",
+      "capability": "aba_verified_burn"
+    },
+    {
+      "id": "4f76c757-82cc-4cf9-97c2-22bb996838ab",
+      "name": "Bridgeport Hospital (The Connecticut Burn Center)",
+      "phone": "+12033843000",
+      "state": "CT",
+      "city": "Bridgeport",
+      "capability": "aba_verified_burn"
+    },
+    {
+      "id": "74e70980-c08f-4a0b-9aee-a66338746aeb",
+      "name": "Children's National Health System (Children's National Trauma and Burn Center)",
+      "phone": "+12024765000",
+      "state": "DC",
+      "city": "Washington",
+      "capability": "aba_verified_burn"
+    },
+    {
+      "id": "ee75ba83-219c-4f85-9449-4db93a89385e",
+      "name": "Blake Medical Center (Burn Center at Blake Medical Center)",
+      "phone": "+19417926611",
+      "state": "FL",
+      "city": "Bradenton",
+      "capability": "aba_verified_burn"
+    },
+    {
+      "id": "3e145af5-6e98-4919-a44a-36681394f19e",
+      "name": "Doctors Hospital of Augusta (Joseph M. Still Burn Center)",
+      "phone": "+17066513232",
+      "state": "GA",
+      "city": "Augusta",
+      "capability": "aba_verified_burn"
+    },
+    {
+      "id": "bb8b36a7-3879-45a0-b7c7-9b89c4630fe3",
+      "name": "Straub Burn Center",
+      "phone": "+18085223577",
+      "state": "HI",
+      "city": "Honolulu",
+      "capability": "aba_verified_burn"
+    }
+  ],
+  "level1TraumaByState": {
+    "AL": [
+      {
+        "id": "e5addcc9-1373-424d-b721-b68f62fe2328",
+        "name": "University of Alabama at Birmingham Hospital (UAB Burn Center)",
+        "phone": "+12059343411",
+        "state": "AL",
+        "city": "Birmingham",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "855583e6-cc4f-4f96-a20f-d2919ce09dff",
+        "name": "Huntsville Hospital",
+        "phone": "+12562651000",
+        "state": "AL",
+        "city": "Huntsville",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "b46f42cb-6155-4d9c-8fbb-5be09df8a695",
+        "name": "USA Health University Hospital (Arnold Luterman Regional Burn Center)",
+        "phone": "+12514717000",
+        "state": "AL",
+        "city": "Mobile",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "AZ": [
+      {
+        "id": "3bf97b97-ee55-48dd-b5dc-78775c55bdeb",
+        "name": "Chandler Regional Medical Center",
+        "phone": "+14807283000",
+        "state": "AZ",
+        "city": "Chandler",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "581ef271-7700-42cf-90bc-03341953b640",
+        "name": "Banner University Medical Center - Phoenix",
+        "phone": "+16022392000",
+        "state": "AZ",
+        "city": "Phoenix",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "fa3d2018-03c2-4a83-9716-01b0647d233e",
+        "name": "St. Joseph's Hospital and Medical Center",
+        "phone": "+16024063000",
+        "state": "AZ",
+        "city": "Phoenix",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "b08e9d50-ef6c-48b7-8db6-1815c5a6a35c",
+        "name": "HonorHealth John C. Lincoln Medical Center",
+        "phone": "+16029432381",
+        "state": "AZ",
+        "city": "Phoenix",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "f4bd081a-5ab6-4e91-a976-d4982ef40a80",
+        "name": "Valleywise Health (Arizona Burn Center)",
+        "phone": "+16023445011",
+        "state": "AZ",
+        "city": "Phoenix",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "AR": [
+      {
+        "id": "57f02f18-e21f-4e6a-8e0d-c70ca321c2f3",
+        "name": "UAMS Medical Center",
+        "phone": "+15016867000",
+        "state": "AR",
+        "city": "Little Rock",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "CA": [
+      {
+        "id": "80c77104-dd89-47a9-84eb-e4c8fa2b1299",
+        "name": "Highland Hospital",
+        "phone": "+15104374800",
+        "state": "CA",
+        "city": "Oakland",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "64314047-153b-444a-87ea-bf2a94a23eee",
+        "name": "Community Regional Medical Center (Leon S. Peters Burn Center)",
+        "phone": "+15594596000",
+        "state": "CA",
+        "city": "Fresno",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "1faec4a8-7ad5-4b04-ab79-093d6b64026e",
+        "name": "Cedar-Sinai Medical Center",
+        "phone": "+13104235000",
+        "state": "CA",
+        "city": "West Hollywood",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "296ee92b-d188-45e3-8326-1a6a0cba4690",
+        "name": "Ronald Reagan UCLA Medical Center",
+        "phone": "+13108259111",
+        "state": "CA",
+        "city": "Los Angeles",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "116a1b69-9334-4905-8b07-a06c4e93d0c2",
+        "name": "Harbor-UCLA Medical Center",
+        "phone": "+13102222345",
+        "state": "CA",
+        "city": "Torrance",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "CO": [
+      {
+        "id": "c4995b7f-00a1-4ba0-844d-58f354975d0b",
+        "name": "University of Colorado Hospital (Burn & Frostbite Center at UCHealth)",
+        "phone": "+17208480000",
+        "state": "CO",
+        "city": "Aurora",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "83ab7454-6c7e-4678-9d89-883a7f854fca",
+        "name": "Swedish Medical Center (Burn and Reconstructive Centers of Colorado)",
+        "phone": "+13037885000",
+        "state": "CO",
+        "city": "Englewood",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "a3df5d52-6c63-43ce-9540-fa42928bedfe",
+        "name": "Denver Health Medical Center",
+        "phone": "+13034366000",
+        "state": "CO",
+        "city": "Denver",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "4928d347-6fcd-482c-98be-a4b466846e42",
+        "name": "Penrose Hospital",
+        "phone": "+17197765000",
+        "state": "CO",
+        "city": "Colorado Springs",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "82e9eaf9-279d-4d4e-869e-50a7911c51ec",
+        "name": "UCHealth Memorial Hospital",
+        "phone": "+17193655000",
+        "state": "CO",
+        "city": "Colorado Springs",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "CT": [
+      {
+        "id": "36c7ae19-b198-43c4-ab4e-5969258f173c",
+        "name": "Hartford Hospital",
+        "phone": "+18605459000",
+        "state": "CT",
+        "city": "Hartford",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "3213e8c6-1394-452b-ad0f-1d08c20f7c1b",
+        "name": "Saint Francis Hospital and Medical Center",
+        "phone": "+18607144000",
+        "state": "CT",
+        "city": "Hartford",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "ef18599c-4686-4f6f-b982-6cdd52fa810b",
+        "name": "Yale-New Haven Hospital",
+        "phone": "+12036884242",
+        "state": "CT",
+        "city": "New Haven",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "DE": [
+      {
+        "id": "2175d9fe-9105-42e1-957b-de35e9207096",
+        "name": "ChristianaCare",
+        "phone": "+13027331000",
+        "state": "DE",
+        "city": "Newark",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "DC": [
+      {
+        "id": "a08a2040-fc6e-4177-aab6-460549af082c",
+        "name": "MedStar Washington Hospital Center (The Burn Center at MedStar Washington Hospital Center)",
+        "phone": "+12028777000",
+        "state": "DC",
+        "city": "Washington",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "c1e9aa7b-03e1-4667-9fea-bef2010233ae",
+        "name": "George Washington University Hospital",
+        "phone": "+12027154000",
+        "state": "DC",
+        "city": "Washington",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "51ba7457-8e80-438c-a1c6-1b0891ec756f",
+        "name": "Howard University Hospital",
+        "phone": "+12028656100",
+        "state": "DC",
+        "city": "Washington",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "FL": [
+      {
+        "id": "7b0e487a-9a69-410b-97eb-5fac154a1b63",
+        "name": "UF Health Shands Hospital (UF Health Shands Burn Center)",
+        "phone": "+13522650111",
+        "state": "FL",
+        "city": "Gainesville",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "fcfc3704-9cbd-4a20-9e20-5b3bb6442a1f",
+        "name": "Memorial Regional Hospital/Joe DiMaggio Children's Hospital",
+        "phone": "+19549872000",
+        "state": "FL",
+        "city": "Hollywood",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "f79d825a-2c02-490f-b364-604c626344bc",
+        "name": "Broward Health Medical Center",
+        "phone": "+19543554400",
+        "state": "FL",
+        "city": "Fort Lauderdale",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "1ecdbc33-8f5d-43eb-ab9d-9066985b1979",
+        "name": "Shands Jacksonville Medical Center",
+        "phone": "+19042440411",
+        "state": "FL",
+        "city": "Jacksonville",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "a5ffcd74-144e-43ed-be78-39bfeef7fee8",
+        "name": "Tampa General Hospital (Tampa General Hospital Regional Burn Center)",
+        "phone": "+18138447000",
+        "state": "FL",
+        "city": "Tampa",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "GA": [
+      {
+        "id": "c5262c84-84e7-4f5d-8410-f6a21a4ae6a7",
+        "name": "WellStar Atlanta Medical Center",
+        "phone": "+14042654000",
+        "state": "GA",
+        "city": "Atlanta",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "b4349e07-40f5-456b-8e56-af8e01fb7d38",
+        "name": "Grady Memorial Hospital (Grady Burn Center)",
+        "phone": "+14046161000",
+        "state": "GA",
+        "city": "Atlanta",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "824e208e-ed03-4da7-810a-aeb6fa1f3b77",
+        "name": "Augusta University Medical Center",
+        "phone": "+17067212273",
+        "state": "GA",
+        "city": "Augusta",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "1c363ef6-a864-4a56-bcfd-2ed523ec6cb6",
+        "name": "Atrium Health Navicent The Medical Center",
+        "phone": "+14786331000",
+        "state": "GA",
+        "city": "Macon",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "20568524-38ad-4d85-876a-262791044caf",
+        "name": "Memorial Health University Medical Center",
+        "phone": "+19123508000",
+        "state": "GA",
+        "city": "Savannah",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "HI": [
+      {
+        "id": "17b2d6ab-b1f2-43d3-9ece-74895e4bfdec",
+        "name": "The Queen's Medical Center",
+        "phone": "+18086911000",
+        "state": "HI",
+        "city": "Honolulu",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "IL": [
+      {
+        "id": "36c934c6-7179-437e-b2b1-0a4b377580bf",
+        "name": "Carle Foundation Hospital",
+        "phone": "+12173833311",
+        "state": "IL",
+        "city": "Urbana",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "dba4b31f-0d07-4795-a9e8-337331556ed5",
+        "name": "Loyola University Medical Center (Loyola Burn Center)",
+        "phone": "+17082169000",
+        "state": "IL",
+        "city": "Maywood",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "4fe31a31-6c76-4e31-b0e0-f363958a86a6",
+        "name": "Advocate Christ Medical Center",
+        "phone": "+17086848000",
+        "state": "IL",
+        "city": "Oak Lawn",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "381cab28-0b1d-462d-95f7-de86c30fa2e2",
+        "name": "Advocate Lutheran General Hospital",
+        "phone": "+18477232210",
+        "state": "IL",
+        "city": "Park Ridge",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "e9d383f0-f9f3-45a7-8924-512414a680f8",
+        "name": "NorthShore Evanston Hospital",
+        "phone": "+18475702000",
+        "state": "IL",
+        "city": "Evanston",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "IN": [
+      {
+        "id": "2e151f62-339a-47c2-a002-8b72d68f712a",
+        "name": "Ascension St. Vincent Indianapolis Hospital/Peyton Manning Children's Hospital (Burn Center)",
+        "phone": "+13173382345",
+        "state": "IN",
+        "city": "Indianapolis",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "1ea9f38d-b7ce-40bc-8a1a-4fbb723ce683",
+        "name": "Eskenazi Health (Richard M. Fairbanks Burn Center)",
+        "phone": "+13178800000",
+        "state": "IN",
+        "city": "Indianapolis",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "7e835eec-4119-4ef1-8f22-08ec0898e832",
+        "name": "Indiana University Health Methodist Hospital",
+        "phone": "+13179622000",
+        "state": "IN",
+        "city": "Indianapolis",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "IA": [
+      {
+        "id": "adcdc6c3-33da-4da5-ab34-0c3b202d77e6",
+        "name": "University of Iowa Hospitals and Clinics/Stead Family Children's Hospital (UI Burn Center)",
+        "phone": "+13193561616",
+        "state": "IA",
+        "city": "Iowa City",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "0f6442bf-4f55-45a5-8895-cba7b247df20",
+        "name": "UnityPoint Health - Iowa Methodist Medical Center/Blank Children's Hospital",
+        "phone": "+15152416212",
+        "state": "IA",
+        "city": "Des Moines",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "KS": [
+      {
+        "id": "28e2beb3-50bf-47c7-963f-ef0c4e297b59",
+        "name": "Ascension Via Christi St. Francis (Ascension Via Christi Regional Burn Center)",
+        "phone": "+13162685000",
+        "state": "KS",
+        "city": "Wichita",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "394e9c49-6e8b-468a-8cc8-b710d8b839a0",
+        "name": "Wesley Healthcare Center/Wesley Children's Hospital",
+        "phone": "+13169622000",
+        "state": "KS",
+        "city": "Wichita",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "559ea20a-fa8a-408a-bc67-df0462b4bf40",
+        "name": "The University of Kansas Hospital (Burnett Burn Center)",
+        "phone": "+19135881227",
+        "state": "KS",
+        "city": "Kansas City",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "KY": [
+      {
+        "id": "d0190322-0eb1-4ac7-bfae-5af88aa8395a",
+        "name": "University of Kentucky Albert B. Chandler Hospital",
+        "phone": "+18593235000",
+        "state": "KY",
+        "city": "Lexington",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "b6f79dfd-5e31-48d9-9417-2ae2cd93cfcf",
+        "name": "UL Hospital (University of Louisville Burn Center)",
+        "phone": "+15025623000",
+        "state": "KY",
+        "city": "Louisville",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "LA": [
+      {
+        "id": "c584f573-8ac3-42a4-9043-1bf46166dbf6",
+        "name": "Ochsner LSU Health Shreveport (LSU Health Burn Center)",
+        "phone": "+13186260000",
+        "state": "LA",
+        "city": "Shreveport",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "707bb27a-6a5c-48ee-a39a-c87af46c1957",
+        "name": "University Medical Center New Orleans (UMC Burn Center)",
+        "phone": "+15047023000",
+        "state": "LA",
+        "city": "New Orleans",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "ME": [
+      {
+        "id": "ae93c1f6-a6f3-45af-a54b-bf3923bc332d",
+        "name": "Maine Medical Center (Maine Medical Center Burn Unit)",
+        "phone": "+12076620111",
+        "state": "ME",
+        "city": "Portland",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "MD": [
+      {
+        "id": "3d59c054-6b40-4323-9019-69ea7eb5c0c7",
+        "name": "Johns Hopkins Hospital (Johns Hopkins Pediatric Burn Center)",
+        "phone": "+14109555000",
+        "state": "MD",
+        "city": "Baltimore",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "MA": [
+      {
+        "id": "1d7b923c-9d20-46ff-b815-665b185cfaa2",
+        "name": "Baystate Medical Center",
+        "phone": "+14137940000",
+        "state": "MA",
+        "city": "Springfield",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "f037b56e-6f9d-41e0-ba31-6a72946abdaf",
+        "name": "Lahey Hospital & Medical Center, Burlington",
+        "phone": "+17817445100",
+        "state": "MA",
+        "city": "Burlington",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "a79d4b3f-e9d2-4fff-8575-ff9833f0719e",
+        "name": "Beth Israel Deaconess Medical Center",
+        "phone": "+16176677000",
+        "state": "MA",
+        "city": "Boston",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "c66a87c7-db17-4122-8766-2354a15f682a",
+        "name": "Boston Medical Center",
+        "phone": "+16176388000",
+        "state": "MA",
+        "city": "Boston",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "0ec584a6-09d7-42d8-87f8-ed9fb027dece",
+        "name": "Brigham and Women's Hospital (Burn Center)",
+        "phone": "+16177325500",
+        "state": "MA",
+        "city": "Boston",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "MI": [
+      {
+        "id": "5b322a06-b783-4e59-84f8-a4588e02e63d",
+        "name": "Hurley Medical Center/Hurley Children's Hospital (Hurley Medical Center Regional Burn Center)",
+        "phone": "+18102629000",
+        "state": "MI",
+        "city": "Flint",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "49202822-c34c-4dd5-8bc2-2da83bb1b586",
+        "name": "Sparrow Hospital",
+        "phone": "+15173641000",
+        "state": "MI",
+        "city": "Lansing",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "daceb85d-dbfe-4143-a5f0-613d41d855b1",
+        "name": "Bronson Methodist Hospital (Bronson Methodist Hospital Burn Center)",
+        "phone": "+12693417654",
+        "state": "MI",
+        "city": "Kalamazoo",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "42eef669-28ca-4c9d-b300-923ff4e9f432",
+        "name": "Spectrum Health - Butterworth Hospital/Helen DeVos Children's Hospital (Spectrum Health Regional Burn Center)",
+        "phone": "+18669897999",
+        "state": "MI",
+        "city": "Grand Rapids",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "7c25d4a3-54c8-414a-8bf0-25068b120738",
+        "name": "Beaumont Hospital - Royal Oak",
+        "phone": "+12488985000",
+        "state": "MI",
+        "city": "Royal Oak",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "MN": [
+      {
+        "id": "3a59d21d-fcd3-417a-8edd-5264e4129e14",
+        "name": "Essentia Health St. Mary's Medical Center",
+        "phone": "+12187864000",
+        "state": "MN",
+        "city": "Duluth",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "a39c0feb-ede6-4506-8839-d91ebe6a8aa8",
+        "name": "Hennepin Healthcare/Hennepin Healthcare Children's Hospital (Hennepin Healthcare Burn Center)",
+        "phone": "+16128733000",
+        "state": "MN",
+        "city": "Minneapolis",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "1e809876-f3ff-476d-a239-7b40fca1d756",
+        "name": "North Memorial Health Hospital",
+        "phone": "+17635205200",
+        "state": "MN",
+        "city": "Robbinsdale",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "02693068-82e7-4beb-bb15-f9f7b618426e",
+        "name": "Mayo Clinic Hospital, Saint Mary's Campus",
+        "phone": "+15072555123",
+        "state": "MN",
+        "city": "Rochester",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "32b4abfd-a654-4f99-8a75-770c40854172",
+        "name": "Regions Hospital/Gillette Children's Specialty Healthcare (Regions Hospital Burn Center)",
+        "phone": "+16512543456",
+        "state": "MN",
+        "city": "Saint Paul",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "MS": [
+      {
+        "id": "70f040e4-b203-4418-9b1f-e957c6829d8d",
+        "name": "University of Mississippi Medical Center",
+        "phone": "+16019841000",
+        "state": "MS",
+        "city": "Jackson",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "MO": [
+      {
+        "id": "9a403dc3-f6d8-436f-966a-8bca34690062",
+        "name": "University of Missouri Health System (George D. Peak Memorial Burn & Wound Center)",
+        "phone": "+15738824141",
+        "state": "MO",
+        "city": "Columbia",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "be9fe513-e3d3-4d5d-a633-337ff443ebf9",
+        "name": "Cox Medical Center South",
+        "phone": "+14172696000",
+        "state": "MO",
+        "city": "Springfield",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "7cf903e5-be26-4fdf-a470-131214f671cb",
+        "name": "Mercy Hospital Springfield (Mercy Burn Center Springfield)",
+        "phone": "+14178202000",
+        "state": "MO",
+        "city": "Springfield",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "52f71e43-1252-4301-932f-8883e1cb1d53",
+        "name": "HCA Research Medical Center (The Grossman Burn Center)",
+        "phone": "+18162764000",
+        "state": "MO",
+        "city": "Kansas City",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "dfe977dd-09bb-4041-be43-aef224f0b67d",
+        "name": "University Health Truman Medical Center",
+        "phone": "+18164041380",
+        "state": "MO",
+        "city": "Kansas City",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "NE": [
+      {
+        "id": "e595e5dd-95e2-45bf-9962-bacd4fd24fee",
+        "name": "CHI Health Creighton University Medical Center - Bergan Mercy",
+        "phone": "+14023986060",
+        "state": "NE",
+        "city": "Omaha",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "c5093ebc-147c-4cdf-8fb4-0513bd566993",
+        "name": "Nebraska Medicine - Nebraska Medical Center",
+        "phone": "+14025522000",
+        "state": "NE",
+        "city": "Omaha",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "NV": [
+      {
+        "id": "a0cce62b-3d13-4372-ac96-2ef5193814e3",
+        "name": "University Medical Center (Lions Burn Center)",
+        "phone": "+17023832000",
+        "state": "NV",
+        "city": "Las Vegas",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "NH": [
+      {
+        "id": "6784362c-475c-4f10-b719-3e00e234cd78",
+        "name": "Dartmouth-Hitchcock Medical Center",
+        "phone": "+16036505000",
+        "state": "NH",
+        "city": "Lebanon",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "NJ": [
+      {
+        "id": "9e58e9c4-1aca-494e-a7c1-fc477b4bc5a0",
+        "name": "Hackensack University Medical Center",
+        "phone": "+15519962000",
+        "state": "NJ",
+        "city": "Hackensack",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "7dec3e9d-2ba5-4519-89ea-62d1af754c9f",
+        "name": "Cooper University Health Care",
+        "phone": "+18563422000",
+        "state": "NJ",
+        "city": "Camden",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "899872fb-f9f9-4922-903b-4122e40fd7fb",
+        "name": "New Jersey Trauma Center at the University Hospital",
+        "phone": "+19739724300",
+        "state": "NJ",
+        "city": "Newark",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "f49e09ca-a2a9-47b6-972b-3e83283a395b",
+        "name": "Robert Wood Johnson University Hospital",
+        "phone": "+17328283000",
+        "state": "NJ",
+        "city": "New Brunswick",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "39d69cb1-34df-4bcb-8405-a7a5457315d2",
+        "name": "Jersey Shore University Medical Center",
+        "phone": "+17327755500",
+        "state": "NJ",
+        "city": "Neptune",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "NM": [
+      {
+        "id": "9706e2a3-82d8-46bf-ae9c-9039c79fb01b",
+        "name": "University of New Mexico Hospital (UNM Regional Burn Center)",
+        "phone": "+15052722111",
+        "state": "NM",
+        "city": "Albuquerque",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "NY": [
+      {
+        "id": "44ba4019-f4a4-455a-8630-dcc0438f9254",
+        "name": "Albany Medical Center",
+        "phone": "+15182623474",
+        "state": "NY",
+        "city": "Albany",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "b6ab0552-1be8-45a9-8936-f747ad5fbd2c",
+        "name": "NYC Health + Hospitals / Lincoln Medical & Mental Health Center",
+        "phone": "+17185795700",
+        "state": "NY",
+        "city": "Bronx",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "49824e21-229a-425d-86d0-c864eba56eea",
+        "name": "NYC Health + Hospitals / Jacobi Medical Center (Jacobi Burn Center)",
+        "phone": "+17189185000",
+        "state": "NY",
+        "city": "Bronx",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "ba91665d-9392-4ad1-ac59-3f4ba4a79cd0",
+        "name": "Erie County Medical Center (Roger W. Seibel, MD, Burn Treatment Center)",
+        "phone": "+17168983000",
+        "state": "NY",
+        "city": "Buffalo",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "13ffb494-ae56-4547-b529-ee97aaaeee15",
+        "name": "Maimonides Medical Center/Maimonides Children's Hospital",
+        "phone": "+17182836000",
+        "state": "NY",
+        "city": "Brooklyn",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "NC": [
+      {
+        "id": "80693a38-5146-44aa-8b30-94eb240871f4",
+        "name": "Duke University Hospital",
+        "phone": "+19196848111",
+        "state": "NC",
+        "city": "Durham",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "452b06a9-35d8-4e79-8b56-208b53248dca",
+        "name": "Wake Forest Baptist Medical Center/Brenner Children's Hospital (Wake Forest Baptist Burn Center)",
+        "phone": "+13367162011",
+        "state": "NC",
+        "city": "Winston-Salem",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "1b1251e8-eb6c-4eb3-841a-3645928dfdb7",
+        "name": "Carolinas Medical Center/Levine Children's Hospital",
+        "phone": "+17043552000",
+        "state": "NC",
+        "city": "Charlotte",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "f6651cfa-eead-48e1-a93f-401288c8c53d",
+        "name": "University of North CarolinaHospitals/North Carolina Children's Hospital (North Carolina Jaycee Burn Center)",
+        "phone": "+19849741000",
+        "state": "NC",
+        "city": "Chapel Hill",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "7d3a2db6-ed20-4d3d-b4bc-f0bfc381cd42",
+        "name": "Vidant Medical Center/Maynard Children's Hospital",
+        "phone": "+12528474100",
+        "state": "NC",
+        "city": "Greenville",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "ND": [
+      {
+        "id": "c01e7dc6-6b26-4c62-a8fc-105229a23033",
+        "name": "Sanford Medical Center Fargo",
+        "phone": "+17014172000",
+        "state": "ND",
+        "city": "Fargo",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "OH": [
+      {
+        "id": "15a6ad8c-741a-4b33-93b9-4166f42a0b5c",
+        "name": "MetroHealth Medical Center (Burn Care Center at MetroHealth)",
+        "phone": "+12167787800",
+        "state": "OH",
+        "city": "Cleveland",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "4e80120c-8521-48fa-ab8a-db728b15e837",
+        "name": "University Hospitals Cleveland Medical Center",
+        "phone": "+18668442273",
+        "state": "OH",
+        "city": "Cleveland",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "412c700e-b3d5-494b-a337-cb242dd2d200",
+        "name": "Grant Medical Center",
+        "phone": "+16145669000",
+        "state": "OH",
+        "city": "Columbus",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "017e750d-c0f8-4848-a79a-6fb7cf54ebdc",
+        "name": "Ohio State University Wexner Medical Center (The Ohio State Comprehensive Burn Center)",
+        "phone": "+16142938000",
+        "state": "OH",
+        "city": "Columbus",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "8b50dfdd-c6c4-4990-a7b2-4a822c876321",
+        "name": "University of Cincinnati Medical Center (UC Medical Center Burn Center)",
+        "phone": "+15135841000",
+        "state": "OH",
+        "city": "Cincinnati",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "OK": [
+      {
+        "id": "88467b16-3502-4672-bc1c-e6af3af0c834",
+        "name": "OU Medical Center",
+        "phone": "+14052714700",
+        "state": "OK",
+        "city": "Oklahoma City",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "OR": [
+      {
+        "id": "275ca6f4-4abb-403e-beb0-a88ac082f694",
+        "name": "Legacy Emanuel Medical Center/Randall Children's Hospital (Oregon Burn Center)",
+        "phone": "+15034132200",
+        "state": "OR",
+        "city": "Portland",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "12de087d-1d03-4d95-a4fa-cdf63d4e91d5",
+        "name": "Oregon Health & Science University/Doernbecher Children's Hospital",
+        "phone": "+15034948311",
+        "state": "OR",
+        "city": "Portland",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "PA": [
+      {
+        "id": "31dbf5b6-f682-4cd1-91b3-e5c3fb6e3d66",
+        "name": "Allegheny General Hospital",
+        "phone": "+14123593131",
+        "state": "PA",
+        "city": "Pittsburgh",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "653eab07-9125-4efd-99c5-346cf0820ebe",
+        "name": "UPMC Mercy (UPMC Mercy Burn Center)",
+        "phone": "+14122328111",
+        "state": "PA",
+        "city": "Pittsburgh",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "231c8c6b-53d1-474e-a040-668381119a49",
+        "name": "UPMC Presbyterian",
+        "phone": "+14126472345",
+        "state": "PA",
+        "city": "Pittsburgh",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "91b4399e-5073-4d2f-8e86-8b8effb0d6e7",
+        "name": "Reading Hospital - Tower Health",
+        "phone": "+14846288000",
+        "state": "PA",
+        "city": "West Reading",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "f87cd792-7707-44cc-b9df-e411d7cd12c8",
+        "name": "Conemaugh Memorial Medical Center",
+        "phone": "+18145349000",
+        "state": "PA",
+        "city": "Johnstown",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "RI": [
+      {
+        "id": "ac17d0fe-6717-44eb-9299-8587e7c6c372",
+        "name": "Rhode Island Hospital/Hasbro Children's Hospital (Rhode Island Burn Center)",
+        "phone": "+14014444000",
+        "state": "RI",
+        "city": "Providence",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "SC": [
+      {
+        "id": "c30b2efe-c7f6-4afe-8895-f480f5b71cd5",
+        "name": "MUSC Health University Medical Center (South Carolina Burn Center at MUSC)",
+        "phone": "+18437922300",
+        "state": "SC",
+        "city": "Charleston",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "a32f74d4-0236-47f6-8185-53651be19aa2",
+        "name": "Prisma Health Greenville Memorial Hospital",
+        "phone": "+18644557000",
+        "state": "SC",
+        "city": "Greenville",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "e544f5e9-0780-4f0d-ba94-ee7732f13aa2",
+        "name": "Grand Strand Medical Center",
+        "phone": "+18436921000",
+        "state": "SC",
+        "city": "Myrtle Beach",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "d74f2829-64ea-45ef-9dbc-cba142fec416",
+        "name": "Prisma Health Richland",
+        "phone": "+18034347000",
+        "state": "SC",
+        "city": "Columbia",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "c6efa562-c5d3-44b5-b9b5-32b477a2ccc3",
+        "name": "Spartanburg Medical Center - Church Street Campus",
+        "phone": "+18645606000",
+        "state": "SC",
+        "city": "Spartanburg",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "TN": [
+      {
+        "id": "c27af973-a2e8-4ef9-845e-dd153b1c90cb",
+        "name": "Vanderbilt University Medical Center/Monroe Carell Jr. Children's Hospital at Vanderbilt (Vanderbilt Burn Center)",
+        "phone": "+16153225000",
+        "state": "TN",
+        "city": "Nashville",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "3d0f7c72-5861-433c-baef-e53c54c5db9c",
+        "name": "Erlanger Baroness Hospital",
+        "phone": "+14237787000",
+        "state": "TN",
+        "city": "Chattanooga",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "3d86ade3-d9ab-435e-9e3c-3c09ee626a72",
+        "name": "University of Tennessee Medical Center",
+        "phone": "+18653059000",
+        "state": "TN",
+        "city": "Knoxville",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "2a1c7b07-c699-4670-869f-a19bfec12ccd",
+        "name": "Regional One Health (Firefighters Regional One Burn Center)",
+        "phone": "+19015457100",
+        "state": "TN",
+        "city": "Memphis",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "1af0fe52-f4ef-4fe3-aff6-90d6997f7695",
+        "name": "Johnson City Medical Center",
+        "phone": "+14234316111",
+        "state": "TN",
+        "city": "Johnson City",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "TX": [
+      {
+        "id": "e1af0f2d-a72a-40d6-84ea-88a6f57c39ce",
+        "name": "Baylor Scott & White Medical Center - Temple",
+        "phone": "+12547242111",
+        "state": "TX",
+        "city": "Temple",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "900c5de4-bde9-4325-a98f-3be2990a6822",
+        "name": "Brooke Army Medical Center (USAISR Burn Center)",
+        "phone": "+12109164141",
+        "state": "TX",
+        "city": "Fort Sam Houston",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "4b0800ac-43b4-477e-af19-23b144540a73",
+        "name": "University Hospital (Pediatric Burn Center)",
+        "phone": "+12103584000",
+        "state": "TX",
+        "city": "San Antonio",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "d7443f91-4a6e-47cc-84e2-06d768b81c36",
+        "name": "Medical City Plano (Burn and Reconstructive Center)",
+        "phone": "+19725966800",
+        "state": "TX",
+        "city": "Plano",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "038c5dc2-3c65-44c6-a964-0cdc920e39f9",
+        "name": "Baylor University Medical Center at Dallas",
+        "phone": "+12148200111",
+        "state": "TX",
+        "city": "Dallas",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "UT": [
+      {
+        "id": "8d62e922-986e-4ce5-9fcc-bd4a25a555f3",
+        "name": "Intermountain Medical Center",
+        "phone": "+18015077000",
+        "state": "UT",
+        "city": "Murray",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "89f71e9a-26ba-4c9a-bb32-2649e16261e9",
+        "name": "University of Utah Health (University of Utah Health Burn Center)",
+        "phone": "+18015812121",
+        "state": "UT",
+        "city": "Salt Lake City",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "VT": [
+      {
+        "id": "e0c822d5-55ba-4af2-aeb0-271cfbc6d951",
+        "name": "The University of Vermont Medical Center (University of Vermont Burn Center)",
+        "phone": "+18028470000",
+        "state": "VT",
+        "city": "Burlington",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "VA": [
+      {
+        "id": "341f6b8c-8869-4511-9e52-5049cc61f8a5",
+        "name": "University of Virginia Medical Center",
+        "phone": "+14349243627",
+        "state": "VA",
+        "city": "Charlottesville",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "8b8ef42b-dceb-4a5c-aa8c-8e81cc3464ae",
+        "name": "Inova Fairfax Hospital",
+        "phone": "+17037762274",
+        "state": "VA",
+        "city": "Falls Church",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "0a0184a7-68e7-4dab-a84e-65988e685e71",
+        "name": "Sentara Norfolk General Hospital (Burn Center at Sentara Norfolk General Hospital)",
+        "phone": "+17573883000",
+        "state": "VA",
+        "city": "Norfolk",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "d648c708-2215-4c87-a0b6-3d7862630546",
+        "name": "VCU Medical Center (Evans-Haynes Burn Center)",
+        "phone": "+18048289000",
+        "state": "VA",
+        "city": "Richmond",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "e3d0240a-9a77-4b28-969c-4a40c504eed2",
+        "name": "Carilion Roanoke Memorial Hospital",
+        "phone": "+15409817000",
+        "state": "VA",
+        "city": "Roanoke",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "WA": [
+      {
+        "id": "e634f3b6-daf1-43e4-998a-c207ebb093a4",
+        "name": "UW Medicine/Harborview Medical Center (UW Medicine Regional Burn Center at Harborview)",
+        "phone": "+12067443000",
+        "state": "WA",
+        "city": "Seattle",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "WV": [
+      {
+        "id": "7d85a4e1-88f5-45a2-8fcf-5ced8b04000f",
+        "name": "Charleston Area Medical Center",
+        "phone": "+13043885432",
+        "state": "WV",
+        "city": "Charleston",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "176f3546-feda-450c-8c82-2b9d5c901b6a",
+        "name": "West Virginia University Hospitals (J.W. Ruby Memorial Hospital)",
+        "phone": "+13045984000",
+        "state": "WV",
+        "city": "Morgantown",
+        "capability": "level_1_trauma"
+      }
+    ],
+    "WI": [
+      {
+        "id": "33af4b05-0823-45bb-a275-38a025307999",
+        "name": "University of Wisconsin Hospitals (UW Burn and Wound Center)",
+        "phone": "+16082636400",
+        "state": "WI",
+        "city": "Madison",
+        "capability": "level_1_trauma"
+      },
+      {
+        "id": "3bd2c49c-a3ea-4c0d-b3c0-71d0ea72c221",
+        "name": "Froedtert Hospital",
+        "phone": "+14148053000",
+        "state": "WI",
+        "city": "Milwaukee",
+        "capability": "level_1_trauma"
+      }
+    ]
+  }
+}

@@ -50,4 +50,5 @@ export function supabaseCapabilityRegistry(): CapabilityRegistry {
   };
 }
 
+export { edgeCacheProvider } from "./edge-cache.js";
 export type { CapabilityQuery, CapabilityRegistry };
