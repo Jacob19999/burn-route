@@ -11,18 +11,21 @@
     "clean": "rm -rf .next .turbo"
   },
   "dependencies": {
-    "@triaggent/shared": "workspace:*",
-    "@triaggent/routing-engine": "workspace:*",
-    "@triaggent/criteria-pack-burn": "workspace:*",
-    "@triaggent/capability-registry": "workspace:*",
-    "@triaggent/transport": "workspace:*",
     "@next/env": "^14.2.18",
+    "@triaggent/capability-registry": "workspace:*",
+    "@triaggent/criteria-pack-burn": "workspace:*",
+    "@triaggent/routing-engine": "workspace:*",
+    "@triaggent/shared": "workspace:*",
+    "@triaggent/transport": "workspace:*",
+    "leaflet": "^1.9.4",
     "next": "^14.2.18",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-leaflet": "^4.2.1",
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.21",
     "@types/node": "^22.10.1",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",

@@ -1,6 +1,14 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
+
+const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
+  ssr: false,
+  loading: () => (
+    <div className="h-80 w-full animate-pulse rounded-md border border-slate-200 bg-slate-50" />
+  ),
+});
 
 interface RankedCandidate {
   hospitalId: string;
@@ -20,6 +28,7 @@ interface RoutingRecommendation {
   candidates: RankedCandidate[];
   generatedAt: string;
   caseId: string;
+  patientLocation?: { lat: number; lng: number; source?: string };
 }
 
 const MECHANISMS = ["flame", "scald", "chemical", "electrical", "contact", "inhalation", "other"] as const;
@@ -272,6 +281,9 @@ function Results({ result }: { result: RoutingRecommendation }) {
         <div className="rounded-md border border-slate-200 bg-white p-4 text-sm text-slate-500">
           No candidates returned. Pipeline degraded to {result.tier}.
         </div>
+      )}
+      {result.patientLocation && result.candidates.some((c) => c.location.lat) && (
+        <RouteMap patient={result.patientLocation} candidates={result.candidates} />
       )}
       {result.candidates.map((c, i) => (
         <article key={c.hospitalId} className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
