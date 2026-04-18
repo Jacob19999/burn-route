@@ -6,18 +6,28 @@ import { NextResponse } from "next/server";
 // never touches the bundle in demo mode (see app/layout.tsx for the matching
 // pattern on the RSC side).
 //
-// When Clerk is enabled we protect /admin with auth.protect() — the public
-// intake form at / stays accessible without sign-in (physician can triage
-// anonymously; cases just log with created_by = null). Admin dashboard
-// requires a Clerk session.
+// When Clerk is enabled we gate the entire app behind a signed-in session.
+// Unauthenticated visits to any route — including the intake form at / —
+// redirect to the Clerk-hosted sign-in page, which bounces back to the
+// original URL after sign-in. Lambda endpoints at api.triaggent.com are
+// outside Clerk's purview (separate AWS deploy, different origin) so the
+// rank / capacity-refresh / render-documents APIs keep their own posture.
 const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
 export default async function middleware(req: NextRequest, ev: NextFetchEvent) {
   if (!CLERK_ENABLED) return NextResponse.next();
   const { clerkMiddleware, createRouteMatcher } = await import("@clerk/nextjs/server");
-  const isProtected = createRouteMatcher(["/admin(.*)"]);
+
+  // Anything matching isPublic bypasses the auth gate. Only Clerk's own auth
+  // plumbing belongs here — every Triaggent route requires sign-in.
+  const isPublic = createRouteMatcher([
+    "/sign-in(.*)",
+    "/sign-up(.*)",
+    "/clerk-(.*)",
+  ]);
+
   return clerkMiddleware(async (auth, request) => {
-    if (isProtected(request)) await auth.protect();
+    if (!isPublic(request)) await auth.protect();
   })(req, ev);
 }
 
