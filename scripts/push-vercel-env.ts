@@ -22,8 +22,6 @@ const VARS: Array<{ key: string; value: string; type: "plain" | "encrypted" }> =
   { key: "SUPABASE_SERVICE_ROLE_KEY", value: process.env.SUPABASE_SERVICE_ROLE_KEY!, type: "encrypted" },
   { key: "SUPABASE_DB_URL", value: process.env.SUPABASE_DB_URL!, type: "encrypted" },
   { key: "ANTHROPIC_API_KEY", value: process.env.ANTHROPIC_API_KEY!, type: "encrypted" },
-  { key: "NEXT_PUBLIC_TURNSTILE_SITE_KEY", value: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!, type: "plain" },
-  { key: "TURNSTILE_SECRET_KEY", value: process.env.TURNSTILE_SECRET_KEY!, type: "encrypted" },
 ];
 
 const API = `https://api.vercel.com/v10/projects/${projectId}/env?teamId=${orgId}`;

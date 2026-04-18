@@ -111,10 +111,16 @@ dedicated rules with per-path limits documented here.
 enabled on the zone. Bot Fight Mode requires a paid plan and is
 deferred until we upgrade past Free.
 
-**Turnstile** — a widget (`triaggent-intake`) is provisioned in the
-Cloudflare account. Public intake endpoints verify the Turnstile token
-server-side before invoking the routing engine. Falls back to open access
-in demo mode when `TURNSTILE_SECRET_KEY` is absent.
+**Turnstile** — initially shipped as the bot-protection layer on the
+public intake form, removed for the hackathon demo to eliminate
+token-refresh UX friction during live submissions. The widget
+definition is still provisioned in the Cloudflare account
+(`triaggent-intake`) and the server-side verification pattern is
+documented in this repo's history. Restoring it is a 10-minute job:
+add `verifyTurnstileToken()` back to packages/shared, wire the
+site/secret keys into env, and re-render the widget in IntakeForm.
+Post-demo we run Turnstile + Clerk + WAF together — each filters a
+different class of threat.
 
 **Zero Trust** — admin dashboards (when added post-demo) will be behind
 Cloudflare Access with email-domain restrictions to `@triaggent.com`

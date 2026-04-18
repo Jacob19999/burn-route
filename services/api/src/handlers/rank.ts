@@ -1,6 +1,6 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { randomUUID } from "node:crypto";
-import { CaseInputSchema, supabaseService, resolveLocation, verifyTurnstileToken } from "@triaggent/shared";
+import { CaseInputSchema, supabaseService, resolveLocation } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry, edgeCacheProvider } from "@triaggent/capability-registry";
@@ -57,12 +57,6 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   const parsed = CaseInputSchema.safeParse(payload);
   if (!parsed.success) return bad(422, "validation failed", parsed.error.flatten());
-
-  // Turnstile gate (no-op when TURNSTILE_SECRET_KEY is unset — demo mode).
-  const tsToken = event.headers?.["x-triaggent-turnstile"] ?? null;
-  const tsIp = event.headers?.["cf-connecting-ip"] ?? event.headers?.["x-forwarded-for"]?.split(",")[0]?.trim();
-  const tsResult = await verifyTurnstileToken(tsToken, tsIp);
-  if (!tsResult.success) return bad(401, "turnstile verification failed", { reason: tsResult.reason });
 
   const resolved = await resolveLocation(parsed.data.patientLocation);
   if (!resolved) return bad(422, "could not resolve patient location", { input: parsed.data.patientLocation });

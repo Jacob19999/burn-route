@@ -10,12 +10,6 @@ const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
   ),
 });
 
-const TurnstileWidget = dynamic(() => import("./TurnstileWidget").then((m) => m.TurnstileWidget), {
-  ssr: false,
-});
-
-const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
-
 interface RankedCandidate {
   hospitalId: string;
   name: string;
@@ -69,9 +63,6 @@ export function IntakeForm() {
   const [mechanism, setMechanism] = useState<(typeof MECHANISMS)[number]>("flame");
   const [inhalation, setInhalation] = useState(false);
   const [comorbidities, setComorbidities] = useState<Set<string>>(new Set());
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
-  const onTurnstile = useCallback((t: string) => setTurnstileToken(t), []);
 
   function toggleComorb(v: string) {
     setComorbidities((prev) => {
@@ -156,8 +147,7 @@ export function IntakeForm() {
   const canSubmit = Boolean(
     (mode === "zip" ? zip : mode === "city" ? city && stateCode : address) &&
     age && tbsa &&
-    !loading &&
-    !(TURNSTILE_SITE_KEY && !turnstileToken),
+    !loading,
   );
 
   async function onSubmit(e: FormEvent) {
@@ -181,18 +171,11 @@ export function IntakeForm() {
       : "";
     const rankEndpoint = apiBase ? `${apiBase}/rank` : "/api/rank";
     const headers: Record<string, string> = { "content-type": "application/json" };
-    if (turnstileToken) headers["x-triaggent-turnstile"] = turnstileToken;
     try {
       const res = await fetch(rankEndpoint, { method: "POST", headers, body: JSON.stringify(body) });
       const data = await res.json();
       if (!res.ok) {
-        // Turnstile token rejected — reset widget + surface the server's reason.
-        const reason = (data?.details?.reason as string | undefined) ?? (data?.reason as string | undefined);
-        if (res.status === 401 && (data?.error === "turnstile verification failed" || reason)) {
-          setError(`Turnstile rejected the token (${reason ?? "unknown"}). A fresh challenge is loading — submit again in a moment.`);
-        } else {
-          setError(data.error ?? `HTTP ${res.status}`);
-        }
+        setError(data.error ?? `HTTP ${res.status}`);
         return;
       }
       const rec = data as RoutingRecommendation;
@@ -246,10 +229,6 @@ export function IntakeForm() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
-      // Burn the Turnstile token + request a fresh one — CF tokens are
-      // single-use and subsequent submits would 401 with the same token.
-      setTurnstileToken(null);
-      setTurnstileResetKey((k) => k + 1);
     }
   }
 
@@ -433,16 +412,6 @@ export function IntakeForm() {
             })}
           </div>
         </section>
-
-        {TURNSTILE_SITE_KEY && (
-          <div className="rounded-md border border-slate-100 bg-slate-50/50 p-3">
-            <TurnstileWidget
-              siteKey={TURNSTILE_SITE_KEY}
-              onToken={onTurnstile}
-              resetKey={turnstileResetKey}
-            />
-          </div>
-        )}
 
         {/* Desktop submit row */}
         <div className="hidden items-center justify-between pt-1 md:flex">
