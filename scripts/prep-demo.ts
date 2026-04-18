@@ -30,11 +30,15 @@ async function main() {
   const now = new Date();
   const expires = new Date(now.getTime() + 12 * 3600 * 1000); // 12h
 
-  const rows = DEMO_HOSPITAL_IDS.map((id) => ({
+  // Seed realistic bed counts — 3 for the primary demo centers, 1 for the
+  // backup slots. With patientCount=1 everyone shows "beds available"; with
+  // a mass-casualty of 4+ the cohort banner fires on the backup centers.
+  const rows = DEMO_HOSPITAL_IDS.map((id, i) => ({
     hospital_id: id,
     available: "available",
     confidence: 0.85,
     source: "cache",
+    beds_available: i < 2 ? 3 : 1,
     observed_at: now.toISOString(),
     expires_at: expires.toISOString(),
   }));

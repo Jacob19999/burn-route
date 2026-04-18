@@ -26,6 +26,8 @@ interface RankedCandidate {
   reasoning: string;
   capacityConfidence?: number;
   capacityAvailable?: string;
+  bedsAvailable?: number | null;
+  bedsSufficient?: boolean | null;
   callToConfirm?: boolean;
 }
 
@@ -35,6 +37,8 @@ interface RoutingRecommendation {
   generatedAt: string;
   caseId: string;
   patientLocation?: { lat: number; lng: number; source?: string };
+  patientCount?: number;
+  cohortSummary?: { patientCount: number; cohortFitsTop1: boolean; top3CombinedBeds: number };
 }
 
 const MECHANISMS = ["flame", "scald", "chemical", "electrical", "contact", "inhalation", "other"] as const;
@@ -59,6 +63,7 @@ export function IntakeForm() {
   const [stateCode, setStateCode] = useState("");
   const [address, setAddress] = useState("");
 
+  const [patientCount, setPatientCount] = useState("1");
   const [age, setAge] = useState("");
   const [tbsa, setTbsa] = useState("");
   const [mechanism, setMechanism] = useState<(typeof MECHANISMS)[number]>("flame");
@@ -98,6 +103,7 @@ export function IntakeForm() {
         mechanism,
         inhalationInjury: inhalation,
         comorbidities: Array.from(comorbidities),
+        patientCount: Math.max(1, Number(patientCount) || 1),
       };
       const endpoint = process.env.NEXT_PUBLIC_TRIAGGENT_API
         ? `${process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")}/rank`
@@ -212,7 +218,7 @@ export function IntakeForm() {
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-3 gap-4">
           <Field label="Age (years)">
             <input
               type="number"
@@ -233,6 +239,17 @@ export function IntakeForm() {
               required
               value={tbsa}
               onChange={(e) => setTbsa(e.target.value)}
+              className="input"
+            />
+          </Field>
+          <Field label="# patients" hint="mass-casualty">
+            <input
+              type="number"
+              min={1}
+              max={50}
+              required
+              value={patientCount}
+              onChange={(e) => setPatientCount(e.target.value)}
               className="input"
             />
           </Field>
@@ -331,6 +348,13 @@ function Results({ result }: { result: RoutingRecommendation }) {
           <strong>{banner.title}</strong> — {banner.body}
         </div>
       )}
+      {result.cohortSummary && result.cohortSummary.patientCount > 1 && !result.cohortSummary.cohortFitsTop1 && (
+        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Mass-casualty split required</strong> — {result.cohortSummary.patientCount} patients requested.
+          Top center cannot take all. Top 3 combined have {result.cohortSummary.top3CombinedBeds} bed{result.cohortSummary.top3CombinedBeds === 1 ? "" : "s"} —
+          split the cohort or call ahead to surge.
+        </div>
+      )}
       {result.candidates.length === 0 && (
         <div className="rounded-md border border-slate-200 bg-white p-4 text-sm text-slate-500">
           No candidates returned. Pipeline degraded to {result.tier}.
@@ -351,7 +375,7 @@ function Results({ result }: { result: RoutingRecommendation }) {
             </div>
           </div>
           <div className="mt-1 flex gap-2 text-xs">
-            <CapacityBadge cand={c} />
+            <CapacityBadge cand={c} patientCount={result.patientCount ?? 1} />
           </div>
           <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.reasoning}</p>
         </article>
@@ -385,7 +409,25 @@ function tierBanner(tier: string): { title: string; body: string; className: str
   return null;
 }
 
-function CapacityBadge({ cand }: { cand: RankedCandidate }) {
+function CapacityBadge({ cand, patientCount }: { cand: RankedCandidate; patientCount: number }) {
+  const beds = cand.bedsAvailable;
+  const sufficient = cand.bedsSufficient;
+  // Prefer the explicit bed count when we have one — it's much more useful
+  // than the binary available/full when the cohort is >1 patient.
+  if (typeof beds === "number") {
+    if (sufficient) {
+      return (
+        <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+          {beds} bed{beds === 1 ? "" : "s"} available{patientCount > 1 ? ` / ${patientCount} needed` : ""}
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-red-700">
+        {beds} bed{beds === 1 ? "" : "s"} / {patientCount} needed — insufficient
+      </span>
+    );
+  }
   const avail = cand.capacityAvailable;
   if (avail === "available") {
     return (

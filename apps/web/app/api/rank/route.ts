@@ -49,25 +49,41 @@ export async function POST(req: Request) {
       caseId: randomUUID(),
     });
 
-    // Enrich with fresh capacity_signals (cache-only; full cascade runs in capacity-worker)
+    // Enrich with fresh capacity_signals + bed-sufficiency for the cohort size.
     const ids = recommendation.candidates.map((c) => c.hospitalId);
-    let caps = new Map<string, { available: string; confidence: number }>();
+    const patientCount = parsed.data.patientCount;
+    let caps = new Map<string, { available: string; confidence: number; bedsAvailable: number | null }>();
     if (ids.length) {
       const { data } = await supabaseService()
         .from("capacity_signals")
-        .select("hospital_id, available, confidence, expires_at, observed_at")
+        .select("hospital_id, available, confidence, beds_available, expires_at, observed_at")
         .in("hospital_id", ids)
         .gt("expires_at", new Date().toISOString())
         .order("observed_at", { ascending: false });
       for (const row of data ?? []) {
         const id = row.hospital_id as string;
-        if (!caps.has(id)) caps.set(id, { available: row.available as string, confidence: Number(row.confidence ?? 0) });
+        if (!caps.has(id)) caps.set(id, {
+          available: row.available as string,
+          confidence: Number(row.confidence ?? 0),
+          bedsAvailable: row.beds_available == null ? null : Number(row.beds_available),
+        });
       }
     }
     const enriched = recommendation.candidates.map((c) => {
       const hit = caps.get(c.hospitalId);
-      return { ...c, capacityConfidence: hit?.confidence ?? 0, capacityAvailable: hit?.available ?? "unknown", callToConfirm: !hit };
+      const beds = hit?.bedsAvailable ?? null;
+      const bedsSufficient = beds == null ? null : beds >= patientCount;
+      return {
+        ...c,
+        capacityConfidence: hit?.confidence ?? 0,
+        capacityAvailable: hit?.available ?? "unknown",
+        bedsAvailable: beds,
+        bedsSufficient,
+        callToConfirm: !hit || bedsSufficient === false,
+      };
     });
+    const top3Beds = enriched.slice(0, 3).reduce((sum, c) => sum + (c.bedsAvailable ?? 0), 0);
+    const cohortFitsTop1 = enriched[0]?.bedsSufficient === true;
     // Physician identity: Clerk userId when provisioned (MD L568); null in demo mode.
     let physicianId: string | null = null;
     if (process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
@@ -119,7 +135,14 @@ export async function POST(req: Request) {
       });
     })().catch(() => {});
 
-    return NextResponse.json({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source }, physicianId });
+    return NextResponse.json({
+      ...recommendation,
+      candidates: enriched,
+      patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source },
+      patientCount,
+      cohortSummary: { patientCount, cohortFitsTop1, top3CombinedBeds: top3Beds },
+      physicianId,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: "rank pipeline failed", message }, { status: 500 });

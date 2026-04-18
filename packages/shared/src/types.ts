@@ -32,6 +32,9 @@ export const CaseInputSchema = z.object({
   inhalationInjury: z.boolean().default(false),
   comorbidities: z.array(z.string()).default([]),
   notes: z.string().max(2000).optional(),
+  // Mass-casualty support: how many patients need placement under this
+  // clinical profile. Default 1 for the common case.
+  patientCount: z.number().int().positive().max(50).default(1),
 });
 export type CaseInput = z.infer<typeof CaseInputSchema>;
 

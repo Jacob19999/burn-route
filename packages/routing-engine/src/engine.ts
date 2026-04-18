@@ -147,6 +147,7 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
         mechanism: "other",
         inhalationInjury: false,
         comorbidities: [],
+        patientCount: 1,
       } as ResolvedCase,
       caseId,
       generatedAt,

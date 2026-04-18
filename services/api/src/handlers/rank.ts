@@ -18,18 +18,28 @@ const engine = createRoutingEngine({
 // Cache-only capacity lookup per MD L554. The full cascade (TinyFish + Retell)
 // runs in services/capacity-worker; rank() only reads fresh signals so it stays
 // fast (<5s p95 target).
-async function lookupCapacitySignals(hospitalIds: string[]): Promise<Map<string, { available: string; confidence: number }>> {
+interface CapacityHit {
+  available: string;
+  confidence: number;
+  bedsAvailable: number | null;
+}
+
+async function lookupCapacitySignals(hospitalIds: string[]): Promise<Map<string, CapacityHit>> {
   if (hospitalIds.length === 0) return new Map();
   const { data } = await supabaseService()
     .from("capacity_signals")
-    .select("hospital_id, available, confidence, observed_at, expires_at")
+    .select("hospital_id, available, confidence, beds_available, observed_at, expires_at")
     .in("hospital_id", hospitalIds)
     .gt("expires_at", new Date().toISOString())
     .order("observed_at", { ascending: false });
-  const out = new Map<string, { available: string; confidence: number }>();
+  const out = new Map<string, CapacityHit>();
   for (const row of data ?? []) {
     const id = row.hospital_id as string;
-    if (!out.has(id)) out.set(id, { available: row.available as string, confidence: Number(row.confidence ?? 0) });
+    if (!out.has(id)) out.set(id, {
+      available: row.available as string,
+      confidence: Number(row.confidence ?? 0),
+      bedsAvailable: row.beds_available == null ? null : Number(row.beds_available),
+    });
   }
   return out;
 }
@@ -67,17 +77,29 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       caseId,
     });
 
-    // Enrich with capacity-cache hits
+    // Enrich with capacity-cache hits + bed-sufficiency for the cohort size.
+    const patientCount = parsed.data.patientCount;
     const caps = await lookupCapacitySignals(recommendation.candidates.map((c) => c.hospitalId));
     const enriched = recommendation.candidates.map((c) => {
       const hit = caps.get(c.hospitalId);
+      const beds = hit?.bedsAvailable ?? null;
+      // bedsSufficient: true  → known and ≥ patientCount
+      //                 false → known and < patientCount (insufficient for cohort)
+      //                 null  → bed count unknown (use "call to confirm")
+      const bedsSufficient = beds == null ? null : beds >= patientCount;
       return {
         ...c,
         capacityConfidence: hit?.confidence ?? 0,
         capacityAvailable: hit?.available ?? "unknown",
-        callToConfirm: !hit,
+        bedsAvailable: beds,
+        bedsSufficient,
+        callToConfirm: !hit || bedsSufficient === false,
       };
     });
+    // Cohort-level summary: can the top center take everyone? If not, how
+    // many beds do the top 3 have combined?
+    const top3Beds = enriched.slice(0, 3).reduce((sum, c) => sum + (c.bedsAvailable ?? 0), 0);
+    const cohortFitsTop1 = enriched[0]?.bedsSufficient === true;
 
     // Persist case row + audit_log before responding. Two single-row inserts;
     // in practice this adds <100ms and guarantees the audit trail even if
@@ -89,8 +111,14 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       logger.warn("persist_case_failed", { err: String(e) });
     }
 
-    logger.info("rank_response", { tier: recommendation.tier, candidates: enriched.length });
-    return ok({ ...recommendation, candidates: enriched, patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source } });
+    logger.info("rank_response", { tier: recommendation.tier, candidates: enriched.length, patientCount, cohortFitsTop1 });
+    return ok({
+      ...recommendation,
+      candidates: enriched,
+      patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source },
+      patientCount,
+      cohortSummary: { patientCount, cohortFitsTop1, top3CombinedBeds: top3Beds },
+    });
   } catch (err) {
     // Tier D: pipeline failure — serve edge-cached static list.
     logger.error("rank_pipeline_failed", { err: err instanceof Error ? err.message : String(err) });
