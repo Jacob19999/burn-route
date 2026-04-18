@@ -11,19 +11,36 @@ export async function ClerkShell({ children }: { children: React.ReactNode }) {
     <ClerkProvider>
       <html lang="en">
         <body>
-          <header className="flex items-center justify-between border-b border-slate-100 bg-white px-6 py-3 text-sm">
-            <span className="font-medium text-slate-500">
-              {userId ? "Signed in — cases audit under your account" : "Single-session mode"}
-            </span>
-            {userId ? (
-              <UserButton />
-            ) : (
-              <SignInButton mode="modal">
-                <button className="rounded-md bg-burn-700 px-3 py-1.5 text-white hover:bg-burn-900">
-                  Sign in
-                </button>
-              </SignInButton>
-            )}
+          <header className="flex items-center justify-between border-b border-slate-100 bg-white px-4 py-2.5 text-sm md:px-6 md:py-3">
+            <a href="/" className="flex items-baseline gap-2 font-semibold text-burn-700 hover:text-burn-800">
+              Triaggent
+              <span className="text-xs font-normal text-slate-400">autonomous burn referral agent</span>
+            </a>
+            <div className="flex items-center gap-3">
+              {userId ? (
+                <>
+                  <span className="hidden items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs text-emerald-700 sm:inline-flex">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    Signed in · audit trail active
+                  </span>
+                  <a href="/admin" className="hidden text-xs text-slate-600 underline-offset-2 hover:text-burn-700 hover:underline md:inline">
+                    admin
+                  </a>
+                  <UserButton />
+                </>
+              ) : (
+                <>
+                  <span className="hidden items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs text-slate-600 sm:inline-flex">
+                    single-session
+                  </span>
+                  <SignInButton mode="modal">
+                    <button className="rounded-md bg-burn-700 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-burn-900">
+                      Sign in
+                    </button>
+                  </SignInButton>
+                </>
+              )}
+            </div>
           </header>
           {children}
         </body>
