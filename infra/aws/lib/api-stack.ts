@@ -160,7 +160,7 @@ export class ApiStack extends Stack {
       corsPreflight: {
         allowOrigins: ["*"],
         allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.POST, CorsHttpMethod.OPTIONS],
-        allowHeaders: ["content-type", "authorization"],
+        allowHeaders: ["content-type", "authorization", "x-triaggent-turnstile"],
       },
     });
 

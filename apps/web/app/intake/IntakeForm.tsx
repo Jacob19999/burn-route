@@ -80,6 +80,8 @@ export function IntakeForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RoutingRecommendation | null>(null);
+  const [docs, setDocs] = useState<DocumentsResponse | null>(null);
+  const [docsLoading, setDocsLoading] = useState(false);
 
   function patientLocationPayload() {
     if (mode === "zip") return { zip };
@@ -104,29 +106,54 @@ export function IntakeForm() {
     e.preventDefault();
     setError(null);
     setResult(null);
+    setDocs(null);
+    setDocsLoading(false);
     setLoading(true);
+    const body = {
+      patientLocation: patientLocationPayload(),
+      ageYears: Number(age),
+      tbsaPercent: Number(tbsa),
+      mechanism,
+      inhalationInjury: inhalation,
+      comorbidities: Array.from(comorbidities),
+      patientCount: Math.max(1, Number(patientCount) || 1),
+    };
+    const apiBase = process.env.NEXT_PUBLIC_TRIAGGENT_API
+      ? process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")
+      : "";
+    const rankEndpoint = apiBase ? `${apiBase}/rank` : "/api/rank";
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (turnstileToken) headers["x-triaggent-turnstile"] = turnstileToken;
     try {
-      const body = {
-        patientLocation: patientLocationPayload(),
-        ageYears: Number(age),
-        tbsaPercent: Number(tbsa),
-        mechanism,
-        inhalationInjury: inhalation,
-        comorbidities: Array.from(comorbidities),
-        patientCount: Math.max(1, Number(patientCount) || 1),
-      };
-      const endpoint = process.env.NEXT_PUBLIC_TRIAGGENT_API
-        ? `${process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")}/rank`
-        : "/api/rank";
-      const headers: Record<string, string> = { "content-type": "application/json" };
-      if (turnstileToken) headers["x-triaggent-turnstile"] = turnstileToken;
-      const res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
+      const res = await fetch(rankEndpoint, { method: "POST", headers, body: JSON.stringify(body) });
       const data = await res.json();
-      if (!res.ok) setError(data.error ?? `HTTP ${res.status}`);
-      else {
-        setResult(data as RoutingRecommendation);
-        // Scroll to results so the user sees the answer without searching for it.
-        setTimeout(() => document.getElementById("triaggent-results")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+      if (!res.ok) {
+        setError(data.error ?? `HTTP ${res.status}`);
+        return;
+      }
+      setResult(data as RoutingRecommendation);
+      setTimeout(() => document.getElementById("triaggent-results")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+
+      // Per MD Step 5 + Step 6: auto-fire /render-documents in the background.
+      // ElevenLabs briefing auto-plays when ready; React-PDF packet gets a
+      // download button. Only run against the full Lambda endpoint (skip in
+      // pure local dev where NEXT_PUBLIC_TRIAGGENT_API is unset).
+      if (apiBase) {
+        setDocsLoading(true);
+        fetch(`${apiBase}/render-documents`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ ...body, caseId: (data as RoutingRecommendation).caseId, ensureCaseRow: false }),
+        })
+          .then(async (r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const d = (await r.json()) as DocumentsResponse;
+            setDocs(d);
+          })
+          .catch((err) => {
+            setDocs({ caseId: (data as RoutingRecommendation).caseId, voice: { error: String(err) }, pdf: { error: String(err) } });
+          })
+          .finally(() => setDocsLoading(false));
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -362,7 +389,7 @@ export function IntakeForm() {
         </div>
       )}
 
-      {result && <Results result={result} />}
+      {result && <Results result={result} docs={docs} docsLoading={docsLoading} />}
     </div>
   );
 }
@@ -431,7 +458,13 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-function Results({ result }: { result: RoutingRecommendation }) {
+interface DocumentsResponse {
+  caseId: string;
+  voice?: { presignedUrl?: string; script?: string; error?: string };
+  pdf?: { presignedUrl?: string; error?: string };
+}
+
+function Results({ result, docs, docsLoading }: { result: RoutingRecommendation; docs: DocumentsResponse | null; docsLoading: boolean }) {
   const banner = tierBanner(result.tier);
   return (
     <div id="triaggent-results" className="space-y-3">
@@ -451,6 +484,9 @@ function Results({ result }: { result: RoutingRecommendation }) {
           split the cohort or call ahead to surge.
         </div>
       )}
+
+      <BriefingPanel docs={docs} loading={docsLoading} />
+
       {result.candidates.length === 0 && (
         <div className="rounded-md border border-slate-200 bg-white p-4 text-sm text-slate-500">
           No candidates returned. Pipeline degraded to {result.tier}.
@@ -477,6 +513,68 @@ function Results({ result }: { result: RoutingRecommendation }) {
           <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.reasoning}</p>
         </article>
       ))}
+    </div>
+  );
+}
+
+function BriefingPanel({ docs, loading }: { docs: DocumentsResponse | null; loading: boolean }) {
+  if (loading && !docs) {
+    return (
+      <div className="flex items-center gap-3 rounded-md border border-slate-200 bg-white p-4 text-sm shadow-sm">
+        <div className="h-3 w-3 animate-pulse rounded-full bg-burn-400" />
+        <span className="text-slate-600">Generating voice briefing + transfer packet…</span>
+      </div>
+    );
+  }
+  if (!docs) return null;
+  const audioUrl = docs.voice?.presignedUrl;
+  const audioError = docs.voice?.error;
+  const pdfUrl = docs.pdf?.presignedUrl;
+  const pdfError = docs.pdf?.error;
+  return (
+    <div className="grid gap-3 rounded-md border border-burn-200 bg-gradient-to-br from-orange-50 to-white p-4 shadow-sm md:grid-cols-[1fr_auto] md:items-center">
+      <div className="flex items-center gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-burn-700 text-white">
+          {/* eslint-disable-next-line jsx-a11y/alt-text */}
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        </div>
+        <div className="flex-1">
+          <h3 className="text-sm font-semibold text-slate-800">Voice briefing</h3>
+          {audioUrl ? (
+            <audio controls autoPlay src={audioUrl} className="mt-1.5 h-9 w-full" />
+          ) : audioError ? (
+            <p className="mt-1 text-xs text-red-700">Voice generation failed: {audioError.slice(0, 120)}</p>
+          ) : (
+            <p className="mt-1 text-xs text-slate-500">Preparing ElevenLabs narration…</p>
+          )}
+          {docs.voice?.script && (
+            <details className="mt-1.5 text-xs text-slate-600">
+              <summary className="cursor-pointer hover:text-slate-900">view transcript</summary>
+              <p className="mt-1 whitespace-pre-wrap rounded bg-white/60 p-2">{docs.voice.script}</p>
+            </details>
+          )}
+        </div>
+      </div>
+      <div>
+        {pdfUrl ? (
+          <a
+            href={pdfUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-slate-900 px-4 text-sm font-medium text-white shadow-sm hover:bg-slate-700"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Transfer packet
+          </a>
+        ) : pdfError ? (
+          <span className="text-xs text-red-700">PDF failed</span>
+        ) : (
+          <span className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-4 text-sm text-slate-400">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="animate-spin"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+            rendering PDF…
+          </span>
+        )}
+      </div>
     </div>
   );
 }
