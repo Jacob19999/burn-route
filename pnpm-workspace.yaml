@@ -1,0 +1,7 @@
+packages:
+  - "apps/*"
+  - "services/*"
+  - "packages/*"
+  - "packages/criteria-packs/*"
+  - "scripts"
+  - "infra/aws"

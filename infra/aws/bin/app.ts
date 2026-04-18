@@ -1,0 +1,13 @@
+#!/usr/bin/env tsx
+import { App } from "aws-cdk-lib";
+import { ApiStack } from "../lib/api-stack.js";
+import { StorageStack } from "../lib/storage-stack.js";
+
+const app = new App();
+const env = {
+  account: process.env.CDK_DEFAULT_ACCOUNT,
+  region: process.env.CDK_DEFAULT_REGION ?? "us-east-1",
+};
+
+new StorageStack(app, "BurnRouteStorage", { env });
+new ApiStack(app, "BurnRouteApi", { env });

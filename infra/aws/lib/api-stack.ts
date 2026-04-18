@@ -1,0 +1,81 @@
+import { Stack, type StackProps, Duration, CfnOutput } from "aws-cdk-lib";
+import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
+import { Runtime, Architecture } from "aws-cdk-lib/aws-lambda";
+import { HttpApi, HttpMethod, CorsHttpMethod } from "aws-cdk-lib/aws-apigatewayv2";
+import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
+import type { Construct } from "constructs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+export class ApiStack extends Stack {
+  constructor(scope: Construct, id: string, props?: StackProps) {
+    super(scope, id, props);
+
+    const apiRoot = resolve(__dirname, "../../../services/api/src");
+
+    // Env passed to Lambda at deploy time. Secrets Manager migration is Hour 17-20 per MD.
+    const runtimeEnv = {
+      NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
+      SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
+      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY ?? "",
+      SERVICE_VERSION: "0.2.0",
+    };
+
+    const bundling = {
+      format: OutputFormat.ESM,
+      target: "node22",
+      minify: true,
+      mainFields: ["module", "main"],
+      banner:
+        "import { createRequire as _createRequire } from 'module';const require=_createRequire(import.meta.url);",
+    };
+
+    const healthFn = new NodejsFunction(this, "HealthFn", {
+      entry: `${apiRoot}/handlers/health.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 256,
+      timeout: Duration.seconds(5),
+      bundling,
+      environment: runtimeEnv,
+    });
+
+    const rankFn = new NodejsFunction(this, "RankFn", {
+      entry: `${apiRoot}/handlers/rank.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 1024,
+      timeout: Duration.seconds(30),
+      bundling,
+      environment: runtimeEnv,
+    });
+
+    const api = new HttpApi(this, "BurnRouteHttpApi", {
+      apiName: "burnroute-api",
+      corsPreflight: {
+        allowOrigins: ["*"],
+        allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.POST, CorsHttpMethod.OPTIONS],
+        allowHeaders: ["content-type", "authorization"],
+      },
+    });
+
+    api.addRoutes({
+      path: "/health",
+      methods: [HttpMethod.GET],
+      integration: new HttpLambdaIntegration("HealthInt", healthFn),
+    });
+
+    api.addRoutes({
+      path: "/rank",
+      methods: [HttpMethod.POST],
+      integration: new HttpLambdaIntegration("RankInt", rankFn),
+    });
+
+    new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
+  }
+}

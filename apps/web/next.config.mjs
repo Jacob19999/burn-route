@@ -1,0 +1,31 @@
+import nextEnv from "@next/env";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+// Hoist env from repo root so a single .env.local serves the whole monorepo.
+nextEnv.loadEnvConfig(resolve(__dirname, "../.."));
+
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  reactStrictMode: true,
+  transpilePackages: [
+    "@burnroute/shared",
+    "@burnroute/routing-engine",
+    "@burnroute/criteria-pack-burn",
+    "@burnroute/capability-registry",
+  ],
+  experimental: {
+    typedRoutes: true,
+  },
+  webpack(config) {
+    // Resolve `.js` import specifiers in workspace TS packages to their `.ts` source.
+    config.resolve.extensionAlias = {
+      ".js": [".ts", ".tsx", ".js", ".jsx"],
+      ".mjs": [".mts", ".mjs"],
+    };
+    return config;
+  },
+};
+
+export default nextConfig;

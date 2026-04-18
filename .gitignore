@@ -1,0 +1,59 @@
+# Claude
+.claude/settings.local.json
+
+# macOS
+.DS_Store
+
+# Node
+node_modules/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+
+# Env
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Coverage
+coverage/
+*.lcov
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# AWS CDK
+cdk.out/
+cdk.context.json
+
+# Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+
+# Supabase
+supabase/.temp/
+supabase/.branches/
+
+# Data (large reference files)
+data/nird-seed/*.csv
+!data/nird-seed/.gitkeep
+
+# OSRM
+*.osm.pbf
+*.osrm*

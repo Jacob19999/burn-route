@@ -1,0 +1,60 @@
+import type { CaseInput, CapabilityTag, DegradationTier, RankedCandidate, RoutingRecommendation, LatLng } from "@burnroute/shared";
+
+export interface CriteriaPack<TCase = unknown> {
+  readonly specialty: string;
+  readonly version: string;
+  validate(input: unknown): TCase;
+  requiredCapabilities(caseInput: TCase): CapabilityTag[];
+  score(caseInput: TCase, candidate: CandidateContext): number;
+  reasoning(caseInput: TCase, candidate: CandidateContext): string;
+  enrichReasoning?(caseInput: TCase, candidates: CandidateContext[]): Promise<Record<string, string>>;
+}
+
+export interface CandidateContext {
+  hospitalId: string;
+  name: string;
+  location: LatLng;
+  capabilities: CapabilityTag[];
+  distanceMiles: number;
+}
+
+export interface CapabilityQuery {
+  center: LatLng;
+  radiusMiles: number;
+  requiredTags: CapabilityTag[];
+}
+
+export interface CapabilityRegistry {
+  findWithinRadius(q: CapabilityQuery): Promise<CandidateContext[]>;
+}
+
+export interface TransportEstimate {
+  groundMinutes: number | null;
+  airMinutes: number | null;
+  recommendedMode: "ground" | "air";
+  timeSavedMinutes: number;
+}
+
+export interface TransportCalculator {
+  estimate(from: LatLng, to: LatLng): Promise<TransportEstimate>;
+}
+
+export interface CapacitySignal {
+  hospitalId: string;
+  available: boolean | "unknown";
+  confidence: number;
+  source: "cache" | "tinyfish" | "retell" | "stale";
+  observedAt: string;
+}
+
+export interface CapacityProvider {
+  getSignal(hospitalId: string): Promise<CapacitySignal>;
+}
+
+export interface RoutingEngine {
+  rank(input: CaseInput & { caseId: string }): Promise<RoutingRecommendation>;
+  fallbackTier(reason: string): DegradationTier;
+}
+
+export type { CaseInput, CapabilityTag, DegradationTier, RankedCandidate, RoutingRecommendation, LatLng };
+export { createRoutingEngine } from "./engine.js";
