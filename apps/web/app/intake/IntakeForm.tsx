@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, type FormEvent } from "react";
+import { useState, useCallback, useMemo, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 
 const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
@@ -44,13 +44,10 @@ interface RoutingRecommendation {
 const MECHANISMS = ["flame", "scald", "chemical", "electrical", "contact", "inhalation", "other"] as const;
 type LocationMode = "zip" | "city" | "address";
 
-// Short comorbidity checklist per MD L86 ("any relevant comorbidities from
-// a short checklist"). Labels map directly to the tags the burn pack and
-// Claude reasoning already understand.
 const COMORBIDITIES: Array<{ value: string; label: string }> = [
   { value: "diabetes", label: "Diabetes" },
   { value: "cardiac", label: "Cardiac disease" },
-  { value: "renal", label: "CKD / renal insufficiency" },
+  { value: "renal", label: "CKD / renal" },
   { value: "immunosuppression", label: "Immunosuppression" },
   { value: "pregnancy", label: "Pregnancy" },
   { value: "anticoagulation", label: "Anticoagulation" },
@@ -90,6 +87,19 @@ export function IntakeForm() {
     return { address };
   }
 
+  const locationSummary = useMemo(() => {
+    if (mode === "zip") return zip || "—";
+    if (mode === "city") return city && stateCode ? `${city}, ${stateCode.toUpperCase()}` : "—";
+    return address || "—";
+  }, [mode, zip, city, stateCode, address]);
+
+  const canSubmit = Boolean(
+    (mode === "zip" ? zip : mode === "city" ? city && stateCode : address) &&
+    age && tbsa &&
+    !loading &&
+    !(TURNSTILE_SITE_KEY && !turnstileToken),
+  );
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -113,7 +123,11 @@ export function IntakeForm() {
       const res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
       const data = await res.json();
       if (!res.ok) setError(data.error ?? `HTTP ${res.status}`);
-      else setResult(data as RoutingRecommendation);
+      else {
+        setResult(data as RoutingRecommendation);
+        // Scroll to results so the user sees the answer without searching for it.
+        setTimeout(() => document.getElementById("triaggent-results")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -125,7 +139,6 @@ export function IntakeForm() {
     if (typeof navigator === "undefined" || !navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        // Reverse-geocode to a ZIP via the Census geographies endpoint.
         try {
           const url = `https://geocoding.geo.census.gov/geocoder/geographies/coordinates?x=${pos.coords.longitude}&y=${pos.coords.latitude}&benchmark=Public_AR_Current&vintage=Current_Current&format=json`;
           const r = await fetch(url);
@@ -144,24 +157,17 @@ export function IntakeForm() {
   }
 
   return (
-    <div className="space-y-6">
-      <form onSubmit={onSubmit} className="grid gap-4 rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <div>
-          <div className="mb-2 text-sm font-medium text-slate-700">Patient location</div>
-          <div className="mb-3 inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
-            {(["zip", "city", "address"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setMode(m)}
-                className={`rounded px-3 py-1.5 capitalize transition ${
-                  mode === m ? "bg-white shadow text-slate-900" : "text-slate-500 hover:text-slate-700"
-                }`}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
+    <div className="space-y-6 pb-28 md:pb-0">
+      <form onSubmit={onSubmit} className="grid gap-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+
+        {/* Section 1 — Location */}
+        <section className="grid gap-3">
+          <SectionHeader>Location</SectionHeader>
+          <SegmentedControl
+            options={[{ v: "zip", label: "ZIP" }, { v: "city", label: "City" }, { v: "address", label: "Address" }]}
+            value={mode}
+            onChange={(v) => setMode(v as LocationMode)}
+          />
           {mode === "zip" && (
             <div className="flex gap-2">
               <input
@@ -174,12 +180,12 @@ export function IntakeForm() {
                 placeholder="e.g. 59101"
                 value={zip}
                 onChange={(e) => setZip(e.target.value)}
-                className="input flex-1"
+                className="input min-h-[44px] flex-1 text-base"
               />
               <button
                 type="button"
                 onClick={useMyLocation}
-                className="rounded-md border border-slate-200 px-3 py-2 text-xs text-burn-700 hover:bg-slate-50"
+                className="min-h-[44px] rounded-md border border-slate-200 px-3 text-xs text-burn-700 hover:bg-slate-50"
               >
                 use my location
               </button>
@@ -193,7 +199,7 @@ export function IntakeForm() {
                 placeholder="City"
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
-                className="input col-span-2"
+                className="input min-h-[44px] col-span-2 text-base"
               />
               <input
                 type="text"
@@ -202,7 +208,7 @@ export function IntakeForm() {
                 maxLength={2}
                 value={stateCode}
                 onChange={(e) => setStateCode(e.target.value)}
-                className="input uppercase"
+                className="input min-h-[44px] uppercase text-base"
               />
             </div>
           )}
@@ -213,101 +219,139 @@ export function IntakeForm() {
               placeholder="123 Main St, Billings, MT 59101"
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              className="input"
+              className="input min-h-[44px] text-base"
             />
           )}
-        </div>
+        </section>
 
-        <div className="grid grid-cols-3 gap-4">
-          <Field label="Age (years)">
-            <input
-              type="number"
-              min={0}
-              max={120}
-              required
-              value={age}
-              onChange={(e) => setAge(e.target.value)}
-              className="input"
-            />
-          </Field>
-          <Field label="TBSA %">
-            <input
-              type="number"
-              min={0}
-              max={100}
-              step="0.5"
-              required
-              value={tbsa}
-              onChange={(e) => setTbsa(e.target.value)}
-              className="input"
-            />
-          </Field>
-          <Field label="# patients" hint="mass-casualty">
-            <input
-              type="number"
-              min={1}
-              max={50}
-              required
-              value={patientCount}
-              onChange={(e) => setPatientCount(e.target.value)}
-              className="input"
-            />
-          </Field>
-        </div>
-
-        <Field label="Mechanism">
-          <select
-            value={mechanism}
-            onChange={(e) => setMechanism(e.target.value as (typeof MECHANISMS)[number])}
-            className="input"
-          >
-            {MECHANISMS.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={inhalation}
-            onChange={(e) => setInhalation(e.target.checked)}
-            className="h-4 w-4 rounded border-slate-300 text-burn-500 focus:ring-burn-500"
-          />
-          <span>Inhalation injury suspected or confirmed</span>
-        </label>
-
-        <fieldset className="grid gap-2 text-sm">
-          <legend className="font-medium text-slate-700">Comorbidities (check all that apply)</legend>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-            {COMORBIDITIES.map((c) => (
-              <label key={c.value} className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={comorbidities.has(c.value)}
-                  onChange={() => toggleComorb(c.value)}
-                  className="h-4 w-4 rounded border-slate-300 text-burn-500 focus:ring-burn-500"
-                />
-                <span>{c.label}</span>
-              </label>
-            ))}
+        {/* Section 2 — Clinical */}
+        <section className="grid gap-3">
+          <SectionHeader>Clinical</SectionHeader>
+          <div className="grid grid-cols-3 gap-3">
+            <Field label="Age" hint="years">
+              <input
+                type="number"
+                min={0}
+                max={120}
+                required
+                inputMode="numeric"
+                value={age}
+                onChange={(e) => setAge(e.target.value)}
+                className="input min-h-[44px] text-base"
+              />
+            </Field>
+            <Field label="TBSA" hint="% · rule of 9s">
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step="0.5"
+                required
+                inputMode="decimal"
+                value={tbsa}
+                onChange={(e) => setTbsa(e.target.value)}
+                className="input min-h-[44px] text-base"
+              />
+            </Field>
+            <Field label="Patients" hint="mass-cas">
+              <input
+                type="number"
+                min={1}
+                max={50}
+                required
+                inputMode="numeric"
+                value={patientCount}
+                onChange={(e) => setPatientCount(e.target.value)}
+                className="input min-h-[44px] text-base"
+              />
+            </Field>
           </div>
-        </fieldset>
+
+          <div>
+            <div className="mb-1.5 text-sm font-medium text-slate-700">Mechanism</div>
+            <PillGrid
+              options={MECHANISMS.map((m) => ({ v: m, label: m }))}
+              value={mechanism}
+              onChange={(v) => setMechanism(v as typeof mechanism)}
+            />
+          </div>
+
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-md border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm hover:bg-slate-100/60">
+            <input
+              type="checkbox"
+              checked={inhalation}
+              onChange={(e) => setInhalation(e.target.checked)}
+              className="h-5 w-5 rounded border-slate-300 text-burn-500 focus:ring-burn-500"
+            />
+            <span className="font-medium">Inhalation injury</span>
+            <span className="text-xs text-slate-500">suspected or confirmed</span>
+          </label>
+        </section>
+
+        {/* Section 3 — Comorbidities */}
+        <section className="grid gap-3">
+          <SectionHeader>Comorbidities <span className="ml-2 text-xs font-normal text-slate-400">check all that apply</span></SectionHeader>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {COMORBIDITIES.map((c) => {
+              const checked = comorbidities.has(c.value);
+              return (
+                <label
+                  key={c.value}
+                  className={`flex min-h-[44px] cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm transition ${
+                    checked
+                      ? "border-burn-300 bg-burn-50 text-burn-900"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleComorb(c.value)}
+                    className="h-4 w-4 rounded border-slate-300 text-burn-500 focus:ring-burn-500"
+                  />
+                  <span>{c.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
 
         {TURNSTILE_SITE_KEY && (
-          <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} onToken={onTurnstile} />
+          <div className="rounded-md border border-slate-100 bg-slate-50/50 p-3">
+            <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} onToken={onTurnstile} />
+          </div>
         )}
 
-        <div className="flex items-center justify-between pt-2">
+        {/* Desktop submit row */}
+        <div className="hidden items-center justify-between pt-1 md:flex">
           <p className="text-xs text-slate-400">Tab to navigate · Enter to submit</p>
           <button
             type="submit"
-            disabled={loading || (Boolean(TURNSTILE_SITE_KEY) && !turnstileToken)}
-            className="rounded-md bg-burn-700 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-burn-900 disabled:opacity-60"
+            disabled={!canSubmit}
+            className="min-h-[44px] rounded-md bg-burn-700 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-burn-900 disabled:opacity-50"
           >
-            {loading ? "Ranking…" : "Rank centers"}
+            {loading ? "Ranking…" : "Rank burn centers →"}
+          </button>
+        </div>
+
+        {/* Mobile pinned submit row */}
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 p-3 backdrop-blur md:hidden" style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}>
+          <div className="mb-1 flex items-center justify-between text-[11px] text-slate-500">
+            <span className="truncate">
+              {locationSummary} · {age || "—"}yo · {tbsa || "—"}% · {mechanism}{inhalation ? " · inh" : ""}
+            </span>
+            {Number(patientCount) > 1 && (
+              <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                {patientCount} pts
+              </span>
+            )}
+          </div>
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="min-h-[56px] w-full rounded-md bg-burn-700 text-base font-semibold text-white shadow-sm transition hover:bg-burn-900 active:bg-burn-900 disabled:opacity-50"
+          >
+            {loading ? "Ranking…" : "Rank burn centers"}
           </button>
         </div>
       </form>
@@ -323,12 +367,64 @@ export function IntakeForm() {
   );
 }
 
+function SectionHeader({ children }: { children: React.ReactNode }) {
+  return (
+    <h3 className="flex items-baseline border-b border-slate-100 pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">
+      {children}
+    </h3>
+  );
+}
+
+function SegmentedControl<T extends string>({
+  options, value, onChange,
+}: { options: Array<{ v: T; label: string }>; value: T; onChange(v: T): void }) {
+  return (
+    <div className="inline-flex w-full overflow-hidden rounded-md border border-slate-200 bg-slate-50 p-0.5 text-sm md:w-auto">
+      {options.map((opt) => (
+        <button
+          key={opt.v}
+          type="button"
+          onClick={() => onChange(opt.v)}
+          className={`min-h-[40px] flex-1 rounded px-4 font-medium capitalize transition md:flex-none ${
+            value === opt.v ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
+          }`}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PillGrid<T extends string>({
+  options, value, onChange,
+}: { options: Array<{ v: T; label: string }>; value: T; onChange(v: T): void }) {
+  return (
+    <div className="grid grid-cols-4 gap-2">
+      {options.map((opt) => (
+        <button
+          key={opt.v}
+          type="button"
+          onClick={() => onChange(opt.v)}
+          className={`min-h-[44px] rounded-md border px-2 text-sm font-medium capitalize transition ${
+            value === opt.v
+              ? "border-burn-400 bg-burn-50 text-burn-900"
+              : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="grid gap-1 text-sm">
-      <span className="font-medium text-slate-700">
-        {label}
-        {hint && <span className="ml-2 text-xs text-slate-400">{hint}</span>}
+      <span className="flex items-baseline gap-1.5">
+        <span className="font-medium text-slate-700">{label}</span>
+        {hint && <span className="text-xs text-slate-400">{hint}</span>}
       </span>
       {children}
     </label>
@@ -338,7 +434,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 function Results({ result }: { result: RoutingRecommendation }) {
   const banner = tierBanner(result.tier);
   return (
-    <div className="space-y-3">
+    <div id="triaggent-results" className="space-y-3">
       <div className="flex items-baseline justify-between">
         <h2 className="text-lg font-semibold text-slate-800">Ranked centers</h2>
         <span className="text-xs uppercase tracking-wide text-slate-400">tier {result.tier}</span>
@@ -365,16 +461,17 @@ function Results({ result }: { result: RoutingRecommendation }) {
       )}
       {result.candidates.map((c, i) => (
         <article key={c.hospitalId} className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-baseline justify-between">
+          <div className="flex items-baseline justify-between gap-3">
             <h3 className="text-base font-semibold text-slate-900">
               <span className="mr-2 text-burn-700">#{i + 1}</span>
               {c.name}
             </h3>
-            <div className="text-xs text-slate-400">
-              score {c.capabilityScore} · ~{c.transportMinutes} min {c.transportMode}
+            <div className="shrink-0 text-right text-xs text-slate-400">
+              <div>~{c.transportMinutes} min {c.transportMode}</div>
+              <div>score {c.capabilityScore}</div>
             </div>
           </div>
-          <div className="mt-1 flex gap-2 text-xs">
+          <div className="mt-1.5 flex flex-wrap gap-2 text-xs">
             <CapacityBadge cand={c} patientCount={result.patientCount ?? 1} />
           </div>
           <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.reasoning}</p>
@@ -412,8 +509,6 @@ function tierBanner(tier: string): { title: string; body: string; className: str
 function CapacityBadge({ cand, patientCount }: { cand: RankedCandidate; patientCount: number }) {
   const beds = cand.bedsAvailable;
   const sufficient = cand.bedsSufficient;
-  // Prefer the explicit bed count when we have one — it's much more useful
-  // than the binary available/full when the cohort is >1 patient.
   if (typeof beds === "number") {
     if (sufficient) {
       return (
