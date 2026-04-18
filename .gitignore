@@ -57,3 +57,4 @@ data/nird-seed/*.csv
 # OSRM
 *.osm.pbf
 *.osrm*
+.claude/
