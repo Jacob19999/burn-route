@@ -23,6 +23,7 @@ const KEYS = [
   "RETELL_WEBHOOK_SECRET",
   "OSRM_BASE_URL",
   "NOAA_METAR_BASE",
+  "TURNSTILE_SECRET_KEY",
 ];
 
 const SECRET_NAME = "triaggent/production";

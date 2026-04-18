@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useCallback, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 
 const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
@@ -9,6 +9,12 @@ const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
     <div className="h-80 w-full animate-pulse rounded-md border border-slate-200 bg-slate-50" />
   ),
 });
+
+const TurnstileWidget = dynamic(() => import("./TurnstileWidget").then((m) => m.TurnstileWidget), {
+  ssr: false,
+});
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
 interface RankedCandidate {
   hospitalId: string;
@@ -58,6 +64,8 @@ export function IntakeForm() {
   const [mechanism, setMechanism] = useState<(typeof MECHANISMS)[number]>("flame");
   const [inhalation, setInhalation] = useState(false);
   const [comorbidities, setComorbidities] = useState<Set<string>>(new Set());
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const onTurnstile = useCallback((t: string) => setTurnstileToken(t), []);
 
   function toggleComorb(v: string) {
     setComorbidities((prev) => {
@@ -94,11 +102,9 @@ export function IntakeForm() {
       const endpoint = process.env.NEXT_PUBLIC_TRIAGGENT_API
         ? `${process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")}/rank`
         : "/api/rank";
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (turnstileToken) headers["x-triaggent-turnstile"] = turnstileToken;
+      const res = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
       const data = await res.json();
       if (!res.ok) setError(data.error ?? `HTTP ${res.status}`);
       else setResult(data as RoutingRecommendation);
@@ -273,11 +279,15 @@ export function IntakeForm() {
           </div>
         </fieldset>
 
+        {TURNSTILE_SITE_KEY && (
+          <TurnstileWidget siteKey={TURNSTILE_SITE_KEY} onToken={onTurnstile} />
+        )}
+
         <div className="flex items-center justify-between pt-2">
           <p className="text-xs text-slate-400">Tab to navigate · Enter to submit</p>
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || (Boolean(TURNSTILE_SITE_KEY) && !turnstileToken)}
             className="rounded-md bg-burn-700 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-burn-900 disabled:opacity-60"
           >
             {loading ? "Ranking…" : "Rank centers"}

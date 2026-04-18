@@ -12,3 +12,4 @@ export {
   type LocationInput,
   type ResolvedLocation,
 } from "./geocode.js";
+export { verifyTurnstileToken, type TurnstileVerifyResult } from "./turnstile.js";

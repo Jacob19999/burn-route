@@ -30,8 +30,9 @@ export class ApiStack extends Stack {
       TINYFISH_API_KEY: process.env.TINYFISH_API_KEY ?? "",
       ELEVENLABS_API_KEY: process.env.ELEVENLABS_API_KEY ?? "",
       ELEVENLABS_VOICE_ID: process.env.ELEVENLABS_VOICE_ID ?? "",
+      TURNSTILE_SECRET_KEY: process.env.TURNSTILE_SECRET_KEY ?? "",
       AWS_ACCOUNT_ID: this.account,
-      SERVICE_VERSION: "0.5.0",
+      SERVICE_VERSION: "0.6.0",
     };
 
     const docsRoot = resolve(__dirname, "../../../services/documents/src");
