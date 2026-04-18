@@ -22,13 +22,14 @@ interface CapacityHit {
   available: string;
   confidence: number;
   bedsAvailable: number | null;
+  source: string;
 }
 
 async function lookupCapacitySignals(hospitalIds: string[]): Promise<Map<string, CapacityHit>> {
   if (hospitalIds.length === 0) return new Map();
   const { data } = await supabaseService()
     .from("capacity_signals")
-    .select("hospital_id, available, confidence, beds_available, observed_at, expires_at")
+    .select("hospital_id, available, confidence, beds_available, source, observed_at, expires_at")
     .in("hospital_id", hospitalIds)
     .gt("expires_at", new Date().toISOString())
     .order("observed_at", { ascending: false });
@@ -39,6 +40,7 @@ async function lookupCapacitySignals(hospitalIds: string[]): Promise<Map<string,
       available: row.available as string,
       confidence: Number(row.confidence ?? 0),
       bedsAvailable: row.beds_available == null ? null : Number(row.beds_available),
+      source: (row.source as string) ?? "cache",
     });
   }
   return out;
@@ -91,6 +93,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
         ...c,
         capacityConfidence: hit?.confidence ?? 0,
         capacityAvailable: hit?.available ?? "unknown",
+        capacitySource: hit?.source,
         bedsAvailable: beds,
         bedsSufficient,
         callToConfirm: !hit || bedsSufficient === false,
