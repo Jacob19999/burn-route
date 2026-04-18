@@ -1,6 +1,6 @@
 import type { ScheduledHandler, Handler } from "aws-lambda";
 import { supabaseService } from "@triaggent/shared";
-import { runAgent, STATE_CAPACITY_SOURCES, resolveCapacity, type CapacityDecision } from "@triaggent/voice-agents";
+import { runAgent, STATE_CAPACITY_SOURCES, TINYFISH_DISABLED, resolveCapacity, type CapacityDecision } from "@triaggent/voice-agents";
 
 // Per Triaggent.md L549-L555 the fallback cascade lives here:
 //   cache (capacity_signals) → TinyFish → Retell → "call to confirm" flag
@@ -44,6 +44,10 @@ async function matchHospitalId(name: string, state: string): Promise<string | nu
 }
 
 async function sweepTinyFish(): Promise<{ state: string; hospitals: number; signals: number }[]> {
+  if (TINYFISH_DISABLED) {
+    console.log("[capacity-worker] tinyfish sweep disabled — see packages/voice-agents/src/tinyfish.ts");
+    return STATE_CAPACITY_SOURCES.map((s) => ({ state: s.state, hospitals: 0, signals: 0 }));
+  }
   const out: { state: string; hospitals: number; signals: number }[] = [];
   for (const src of STATE_CAPACITY_SOURCES) {
     let result;

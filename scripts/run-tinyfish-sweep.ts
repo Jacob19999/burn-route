@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 config({ path: resolve(process.cwd(), "../.env.local") });
 
 import { supabaseService } from "@triaggent/shared";
-import { runAgent, STATE_CAPACITY_SOURCES } from "@triaggent/voice-agents";
+import { runAgent, STATE_CAPACITY_SOURCES, TINYFISH_DISABLED } from "@triaggent/voice-agents";
 
 // Sweep the three MD-specified state capacity dashboards (TX/CA/NY) via
 // TinyFish and upsert fresh capacity_signals.  Invoked on a schedule in
@@ -110,6 +110,11 @@ async function sweepSource(src: (typeof STATE_CAPACITY_SOURCES)[number]) {
 }
 
 async function main() {
+  if (TINYFISH_DISABLED) {
+    console.log("[tinyfish] disabled — see packages/voice-agents/src/tinyfish.ts");
+    console.log("[tinyfish] to re-enable: set TINYFISH_DISABLED = false and re-run");
+    return;
+  }
   const summary = [];
   for (const src of STATE_CAPACITY_SOURCES) {
     summary.push(await sweepSource(src));

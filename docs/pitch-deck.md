@@ -48,7 +48,7 @@
 |---|---|
 | Published PDF criteria | Executable criteria pack |
 | Manual phone triage | Autonomous capacity cascade |
-| No visibility into bed status | Real capacity via TinyFish scraping + Retell voice confirms |
+| No visibility into bed status | Capacity cache + Retell AI voice-call fallback (public state-dashboard scraping layer scaffolded, disabled for the demo pending post-COVID data-landscape survey) |
 | Transfer packet handwritten | Claude-composed clinical narrative → React-PDF → S3 |
 | Silent failure on outage | **4-tier degradation — always gives the physician something actionable** |
 

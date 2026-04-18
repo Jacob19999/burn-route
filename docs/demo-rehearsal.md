@@ -25,7 +25,7 @@
 **0:30–2:00   Demo Case 1 (Montana rural, severe)**
 - Navigate to triaggent.com
 - ZIP: 59101 · age 42 · TBSA 25 · mechanism flame · submit
-- Point at the map: "patient in Billings, Montana. Two top centers — EIRMC in Idaho Falls, 110 minutes by air. University of Utah, 166 minutes. Both ABA-verified, both have confirmed bed capacity — that's the green badge, pulled from TinyFish scraping state dashboards."
+- Point at the map: "patient in Billings, Montana. Two top centers — EIRMC in Idaho Falls, 110 minutes by air. University of Utah, 166 minutes. Both ABA-verified, both have confirmed bed capacity — the green badge comes from our capacity cache. When cache is stale we fall through to Retell AI placing an outbound call to the hospital's transfer coordinator."
 - "See the dashed lines — that's air transport. Ground would be solid."
 - Pop the reasoning: "Claude generated this — grounded in the ABA criteria pack. It's telling the sending physician *why* EIRMC is the better choice despite Utah being more capable."
 

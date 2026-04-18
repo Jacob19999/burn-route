@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 config({ path: resolve(process.cwd(), "../.env.local") });
 
 import { supabaseService } from "@triaggent/shared";
-import { STATE_CAPACITY_SOURCES } from "@triaggent/voice-agents";
+import { STATE_CAPACITY_SOURCES, TINYFISH_DISABLED } from "@triaggent/voice-agents";
 
 const API = "https://agent.tinyfish.ai/v1";
 const KEY = process.env.TINYFISH_API_KEY!;
@@ -133,6 +133,10 @@ async function ingestRun(runId: string) {
 }
 
 async function main() {
+  if (TINYFISH_DISABLED) {
+    console.log("[tinyfish-ingest] disabled — see packages/voice-agents/src/tinyfish.ts");
+    return;
+  }
   const args = process.argv.slice(2);
   let targetIds: string[] = args;
 

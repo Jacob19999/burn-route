@@ -2,6 +2,22 @@
 // Per Triaggent.md L551-L552: "Identify three public state capacity dashboards
 // (Texas, California, New York) for TinyFish" and write results to
 // `capacity_signals` with 30-min TTL.
+//
+// ─────────────────────────────────────────────────────────────────────────
+//  DISABLED 2026-04-18 — post-COVID the public state-dashboard landscape
+//  fragmented badly (see research note below). Most states retired their
+//  live per-hospital feeds; only NY / FL-AHCA / MA still publish with
+//  enough cadence to matter. The TinyFish code works but the data we get
+//  back is inconsistent, which is making demo capacity badges unreliable.
+//
+//  For now we rely on:
+//    (a) pre-seeded capacity_signals from scripts/prep-demo.ts, and
+//    (b) Retell outbound calls as the live fallback.
+//
+//  To re-enable: flip TINYFISH_DISABLED to false. The whole pipeline
+//  (sweep script, ingest helper, capacity-worker Lambda) reads this flag.
+// ─────────────────────────────────────────────────────────────────────────
+export const TINYFISH_DISABLED = true;
 
 // Host is still agent.tinyfish.ai. Endpoint path migrated from /v1/runs
 // (deprecated, now returns 405) to /v1/automation/run (sync) or
@@ -43,6 +59,9 @@ export interface TinyFishRunResult<T = unknown> {
 }
 
 export async function runAgent<T = unknown>(req: TinyFishRunRequest): Promise<TinyFishRunResult<T>> {
+  if (TINYFISH_DISABLED) {
+    return { run_id: "", status: "failed", data: null, error: "tinyfish disabled — see packages/voice-agents/src/tinyfish.ts" };
+  }
   const apiKey = process.env.TINYFISH_API_KEY;
   if (!apiKey) throw new Error("TINYFISH_API_KEY not set");
 
