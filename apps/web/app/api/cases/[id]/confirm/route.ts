@@ -30,6 +30,11 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     return NextResponse.json({ error: "transportMode must be ground|air" }, { status: 422 });
   }
   const db = supabaseService();
+  // maybeSingle() so a zero-row update returns {data: null, error: null}
+  // instead of the cryptic PGRST116 "multiple (or no) rows returned" that
+  // .single() throws — lets us surface a proper 404 for the common case
+  // where /rank's fire-and-forget cases upsert failed silently before
+  // the physician clicked Confirm.
   const { data, error } = await db
     .from("cases")
     .update({
@@ -40,9 +45,20 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     })
     .eq("id", caseId)
     .select("id, status, selected_hospital_id, confirmed_transport_mode, confirmed_at")
-    .single();
+    .maybeSingle();
   if (error) {
-    return NextResponse.json({ error: "confirm failed", message: error.message }, { status: 500 });
+    console.error("[confirm] supabase update failed", { caseId, selectedHospitalId: body.selectedHospitalId, error });
+    return NextResponse.json(
+      { error: "confirm failed", message: error.message, details: error.details ?? null, hint: error.hint ?? null, code: error.code ?? null },
+      { status: 500 },
+    );
+  }
+  if (!data) {
+    console.warn("[confirm] case row not found — /rank upsert likely failed silently", { caseId });
+    return NextResponse.json(
+      { error: "case not found", message: `No cases row exists for id ${caseId}. The /rank handler may have failed to persist it.`, caseId },
+      { status: 404 },
+    );
   }
   return NextResponse.json({ ok: true, case: data });
 }

@@ -107,7 +107,7 @@ export async function POST(req: Request) {
     const userAgent = req.headers.get("user-agent") ?? null;
     (async () => {
       const db = supabaseService();
-      await db.from("cases").upsert({
+      const { error: caseErr } = await db.from("cases").upsert({
         id: caseId,
         created_by: physicianId,
         age_years: parsed.data.ageYears,
@@ -122,6 +122,11 @@ export async function POST(req: Request) {
         recommended_hospital_id: recommendation.candidates[0]?.hospitalId ?? null,
         status: "routed",
       });
+      if (caseErr) {
+        // Without this log, a failed upsert here causes /api/cases/[id]/confirm
+        // to later 404 with no indication of why the row is missing.
+        console.error("[rank] cases upsert failed", { caseId, error: caseErr });
+      }
       await db.from("audit_log").insert({
         case_id: caseId,
         actor: physicianId ? `clerk:${physicianId}` : "system:rank_handler",

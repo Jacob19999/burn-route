@@ -29,6 +29,11 @@ const engine = createRoutingEngine({
 const InputSchema = CaseInputSchema.extend({
   caseId: z.string().uuid().optional(),
   ensureCaseRow: z.boolean().default(true),
+  // Physician-override pins: when /render-documents is re-invoked after
+  // /confirm with a non-top pick, promote the chosen hospital to index 0
+  // so the briefing + PDF narrate the actual plan, not the ranker's #1.
+  selectedHospitalId: z.string().uuid().optional(),
+  confirmedTransportMode: z.enum(["ground", "air"]).optional(),
 });
 
 function bucket(kind: "voice" | "docs"): string {
@@ -49,11 +54,36 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const caseId = parsed.data.caseId ?? randomUUID();
   const db = supabaseService();
 
-  const recommendation = await engine.rank({
+  const ranked = await engine.rank({
     ...parsed.data,
     patientLocation: { lat: resolved.lat, lng: resolved.lng },
     caseId,
   });
+
+  // Physician-override: if the client supplied a selectedHospitalId (because
+  // they picked a non-top candidate on /confirm), splice it to index 0 so
+  // briefing.ts + prompt.ts — both of which treat candidates[0] as the
+  // chosen hospital — narrate the right plan. Mode toggle is applied to
+  // the promoted candidate; transportMinutes is left as-is for v1.
+  let recommendation = ranked;
+  if (parsed.data.selectedHospitalId) {
+    const idx = ranked.candidates.findIndex((c) => c.hospitalId === parsed.data.selectedHospitalId);
+    if (idx > 0) {
+      const chosen = ranked.candidates[idx];
+      const rest = ranked.candidates.filter((_, i) => i !== idx);
+      recommendation = { ...ranked, candidates: [chosen, ...rest] };
+    }
+    if (parsed.data.confirmedTransportMode && recommendation.candidates[0]) {
+      const head = recommendation.candidates[0];
+      recommendation = {
+        ...recommendation,
+        candidates: [
+          { ...head, transportMode: parsed.data.confirmedTransportMode },
+          ...recommendation.candidates.slice(1),
+        ],
+      };
+    }
+  }
 
   if (parsed.data.ensureCaseRow) {
     await db.from("cases").upsert({

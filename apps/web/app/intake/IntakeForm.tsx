@@ -93,6 +93,10 @@ export function IntakeForm() {
   const [result, setResult] = useState<RoutingRecommendation | null>(null);
   const [docs, setDocs] = useState<DocumentsResponse | null>(null);
   const [docsLoading, setDocsLoading] = useState(false);
+  // True while re-rendering docs after a physician override (non-#1 pick or
+  // mode toggle). Drives distinct copy in BriefingPanel so the physician
+  // sees "Regenerating…" instead of the initial "Generating…".
+  const [docsRegenerating, setDocsRegenerating] = useState(false);
   const pollStopRef = useRef<{ stop: boolean } | null>(null);
   const [caseSnapshot, setCaseSnapshot] = useState<CaseSnapshot | null>(null);
   const [mnModalFor, setMnModalFor] = useState<RankedCandidate | null>(null);
@@ -200,6 +204,7 @@ export function IntakeForm() {
     setResult(null);
     setDocs(null);
     setDocsLoading(false);
+    setDocsRegenerating(false);
     setMnModalFor(null);
     setLoading(true);
     setConfirmedHospitalId(null);
@@ -221,6 +226,8 @@ export function IntakeForm() {
       mechanism: body.mechanism,
       inhalationInjury: body.inhalationInjury,
       comorbidities: body.comorbidities,
+      patientLocation: body.patientLocation as Record<string, unknown>,
+      patientCount: body.patientCount,
     });
     const apiBase = process.env.NEXT_PUBLIC_TRIAGGENT_API
       ? process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")
@@ -303,6 +310,57 @@ export function IntakeForm() {
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       setConfirmedHospitalId(hospitalId);
       setConfirmedTransportMode(transportMode);
+
+      // Regenerate voice briefing + transfer packet if the physician
+      // overrode the ranker's top pick or flipped transport mode. The
+      // initial /render-documents call narrated candidates[0]; the docs
+      // in S3 are now stale for the actually-confirmed plan, so we
+      // re-invoke with the selection pinned and overwrite in place.
+      const top = result.candidates[0];
+      const isOverride = Boolean(
+        top && (top.hospitalId !== hospitalId || top.transportMode !== transportMode),
+      );
+      const apiBase = process.env.NEXT_PUBLIC_TRIAGGENT_API
+        ? process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")
+        : "";
+      if (isOverride && apiBase && caseSnapshot) {
+        setDocsRegenerating(true);
+        setDocsLoading(true);
+        setDocs(null);
+        fetch(`${apiBase}/render-documents`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            caseId: result.caseId,
+            patientLocation: caseSnapshot.patientLocation,
+            ageYears: caseSnapshot.ageYears,
+            tbsaPercent: caseSnapshot.tbsaPercent,
+            mechanism: caseSnapshot.mechanism,
+            inhalationInjury: caseSnapshot.inhalationInjury,
+            comorbidities: caseSnapshot.comorbidities,
+            patientCount: caseSnapshot.patientCount,
+            ensureCaseRow: false,
+            selectedHospitalId: hospitalId,
+            confirmedTransportMode: transportMode,
+          }),
+        })
+          .then(async (r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const d = (await r.json()) as DocumentsResponse;
+            setDocs(d);
+          })
+          .catch((err) => {
+            setDocs({
+              caseId: result.caseId,
+              voice: { error: String(err) },
+              pdf: { error: String(err) },
+            });
+          })
+          .finally(() => {
+            setDocsLoading(false);
+            setDocsRegenerating(false);
+          });
+      }
     } catch (err) {
       setConfirmError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -617,6 +675,7 @@ export function IntakeForm() {
           result={result}
           docs={docs}
           docsLoading={docsLoading}
+          docsRegenerating={docsRegenerating}
           confirmedHospitalId={confirmedHospitalId}
           confirmedTransportMode={confirmedTransportMode}
           transferred={transferred}
@@ -656,6 +715,11 @@ interface CaseSnapshot {
   mechanism: string;
   inhalationInjury: boolean;
   comorbidities: string[];
+  // Extra fields needed to re-invoke /render-documents on physician override.
+  // patientLocation is whatever patientLocationPayload() produced at submit
+  // time — either {zip}, {city, state}, {address}, or {lat, lng}.
+  patientLocation: Record<string, unknown>;
+  patientCount: number;
 }
 
 function SectionHeader({ children }: { children: React.ReactNode }) {
@@ -732,6 +796,7 @@ interface ResultsProps {
   result: RoutingRecommendation;
   docs: DocumentsResponse | null;
   docsLoading: boolean;
+  docsRegenerating: boolean;
   confirmedHospitalId: string | null;
   confirmedTransportMode: "ground" | "air" | null;
   transferred: boolean;
@@ -747,6 +812,7 @@ function Results({
   result,
   docs,
   docsLoading,
+  docsRegenerating,
   confirmedHospitalId,
   confirmedTransportMode,
   transferred,
@@ -777,7 +843,7 @@ function Results({
         </div>
       )}
 
-      <BriefingPanel docs={docs} loading={docsLoading} />
+      <BriefingPanel docs={docs} loading={docsLoading} regenerating={docsRegenerating} />
 
       {result.candidates.length === 0 && (
         <div className="rounded-md border border-slate-200 bg-white p-4 text-sm text-slate-500">
@@ -945,12 +1011,24 @@ function ModeBtn({
   );
 }
 
-function BriefingPanel({ docs, loading }: { docs: DocumentsResponse | null; loading: boolean }) {
+function BriefingPanel({
+  docs,
+  loading,
+  regenerating,
+}: {
+  docs: DocumentsResponse | null;
+  loading: boolean;
+  regenerating: boolean;
+}) {
   if (loading && !docs) {
     return (
       <div className="flex items-center gap-3 rounded-md border border-slate-200 bg-white p-4 text-sm shadow-sm">
         <div className="h-3 w-3 animate-pulse rounded-full bg-burn-400" />
-        <span className="text-slate-600">Generating voice briefing + transfer packet…</span>
+        <span className="text-slate-600">
+          {regenerating
+            ? "Regenerating voice briefing + transfer packet for your selected plan…"
+            : "Generating voice briefing + transfer packet…"}
+        </span>
       </div>
     );
   }
