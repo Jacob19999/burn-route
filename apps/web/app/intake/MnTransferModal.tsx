@@ -2,6 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 
+import { DatePicker } from "./DatePicker";
+import { HospitalSearchField, suggestContactName } from "./HospitalSearchField";
+
 // Modal shown when the user clicks "Begin transfer paperwork" on a
 // Minnesota-destination candidate. Collects the subset of MHA Patient
 // Transfer Form fields that are actually required for a safe clinical
@@ -13,9 +16,16 @@ interface CaseContext {
   ageYears: number;
   tbsaPercent: number;
   mechanism: string;
+  additionalMechanisms?: string[];
   inhalationInjury: boolean;
   comorbidities: string[];
   notes?: string;
+}
+
+function formatMechanisms(c: CaseContext): string {
+  const extras = c.additionalMechanisms ?? [];
+  if (extras.length === 0) return c.mechanism;
+  return `${c.mechanism} (primary), ${extras.join(", ")}`;
 }
 
 interface HospitalContext {
@@ -57,7 +67,7 @@ export function MnTransferModal({ caseCtx, hospital, apiBase, onClose }: Props) 
     transferringContactName: "",
     transferringPhone: "",
     nurseGivingReport: "",
-    primaryDiagnosis: `Burn — TBSA ${caseCtx.tbsaPercent}%, ${caseCtx.mechanism}${caseCtx.inhalationInjury ? " with inhalation injury" : ""}`,
+    primaryDiagnosis: `Burn — TBSA ${caseCtx.tbsaPercent}%, ${formatMechanisms(caseCtx)}${caseCtx.inhalationInjury ? " with inhalation injury" : ""}`,
     allergies: "",
     codeStatus: "Full Code",
     vitalsAtTransfer: "",
@@ -80,6 +90,12 @@ export function MnTransferModal({ caseCtx, hospital, apiBase, onClose }: Props) 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    // Our custom DatePicker is a button-based control, so the browser's
+    // native `required` validation doesn't cover it. Enforce manually.
+    if (!fields.patientDob) {
+      setError("Please select the patient's date of birth.");
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch(`${apiBase}/render-mn-transfer`, {
@@ -111,7 +127,7 @@ export function MnTransferModal({ caseCtx, hospital, apiBase, onClose }: Props) 
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[1100] flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 backdrop-blur-sm">
       <div className="my-8 w-full max-w-2xl rounded-lg border border-slate-200 bg-white shadow-xl">
         <header className="flex items-baseline justify-between border-b border-slate-100 px-5 py-4">
           <div>
@@ -150,7 +166,16 @@ export function MnTransferModal({ caseCtx, hospital, apiBase, onClose }: Props) 
             <FieldRow label="Patient last name" required><input className="input" {...bind("patientLastName")} required /></FieldRow>
             <FieldRow label="Patient first name" required><input className="input" {...bind("patientFirstName")} required /></FieldRow>
             <div className="grid grid-cols-3 gap-3">
-              <FieldRow label="DOB" required><input className="input" type="date" {...bind("patientDob")} required /></FieldRow>
+              <FieldRow label="DOB" required>
+                <DatePicker
+                  value={fields.patientDob}
+                  onChange={(v) => setFields((p) => ({ ...p, patientDob: v }))}
+                  mode="dob"
+                  required
+                  ariaLabel="Date of birth"
+                  placeholder="mm/dd/yyyy"
+                />
+              </FieldRow>
               <FieldRow label="Sex" required>
                 <select className="input" {...bind("patientSex")} required>
                   <option value="">—</option>
@@ -159,10 +184,37 @@ export function MnTransferModal({ caseCtx, hospital, apiBase, onClose }: Props) 
                   <option value="Other">Other</option>
                 </select>
               </FieldRow>
-              <FieldRow label="Date of transfer"><input className="input" type="date" {...bind("dateOfTransfer")} /></FieldRow>
+              <FieldRow label="Date of transfer">
+                <DatePicker
+                  value={fields.dateOfTransfer}
+                  onChange={(v) => setFields((p) => ({ ...p, dateOfTransfer: v }))}
+                  mode="today"
+                  ariaLabel="Date of transfer"
+                  placeholder="Today"
+                />
+              </FieldRow>
             </div>
 
-            <FieldRow label="Transferring facility" required><input className="input" placeholder="e.g. St. Luke's ED, Duluth" {...bind("transferringFacility")} required /></FieldRow>
+            <FieldRow label="Transferring facility" required>
+              <HospitalSearchField
+                value={fields.transferringFacility}
+                onChange={(v) => setFields((p) => ({ ...p, transferringFacility: v }))}
+                onSelect={(h) => {
+                  // Auto-populate the sibling rows. We *only* overwrite
+                  // fields the user hasn't already typed into — otherwise
+                  // picking a hospital would stomp a manually-entered
+                  // nurse name, which is infuriating during a chaotic
+                  // stabilisation room workflow.
+                  setFields((p) => ({
+                    ...p,
+                    transferringContactName: p.transferringContactName || suggestContactName(h.id),
+                    transferringPhone: p.transferringPhone || (h.phone ?? ""),
+                  }));
+                }}
+                state="MN"
+                required
+              />
+            </FieldRow>
             <div className="grid grid-cols-2 gap-3">
               <FieldRow label="Transferring contact name"><input className="input" {...bind("transferringContactName")} /></FieldRow>
               <FieldRow label="Transferring phone"><input className="input" type="tel" {...bind("transferringPhone")} /></FieldRow>
@@ -229,7 +281,7 @@ function FieldRow({ label, required, children }: { label: string; required?: boo
 
 function buildAutoReason(c: CaseContext): string {
   const parts = [
-    `Acute burn injury — TBSA ${c.tbsaPercent}%, mechanism ${c.mechanism}`,
+    `Acute burn injury — TBSA ${c.tbsaPercent}%, mechanism ${formatMechanisms(c)}`,
   ];
   if (c.inhalationInjury) parts.push("inhalation injury suspected");
   if (c.comorbidities.length > 0) parts.push(`comorbidities: ${c.comorbidities.join(", ")}`);

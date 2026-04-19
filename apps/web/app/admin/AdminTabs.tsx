@@ -10,7 +10,7 @@ import { CasesTab, type CaseRow } from "./CasesTab";
 const MinnesotaTab = dynamic(() => import("./minnesota/MinnesotaTab").then((m) => m.MinnesotaTab), {
   ssr: false,
   loading: () => (
-    <div className="flex h-[70vh] w-full items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-sm text-slate-400">
+    <div className="flex h-[70vh] w-full items-center justify-center rounded-card border border-ink-100 bg-white text-[14px] text-ink-400">
       Loading Minnesota regional view…
     </div>
   ),
@@ -27,9 +27,11 @@ function readInitialTab(): Tab {
 export function AdminTabs({
   cases,
   hospitalsEntries,
+  physiciansEntries,
 }: {
   cases: CaseRow[];
   hospitalsEntries: Array<[string, string]>;
+  physiciansEntries: Array<[string, string]>;
 }) {
   const [tab, setTab] = useState<Tab>("cases");
   useEffect(() => {
@@ -47,19 +49,25 @@ export function AdminTabs({
   }
 
   const hospitals = new Map(hospitalsEntries);
+  const physicians = new Map(physiciansEntries);
 
   return (
     <div>
-      <div role="tablist" className="mb-6 flex items-center gap-1 border-b border-slate-200 text-sm">
+      <div
+        role="tablist"
+        className="mb-6 inline-flex rounded-clinical border border-ink-100 bg-white p-1 shadow-sm"
+      >
         <TabButton active={tab === "cases"} onClick={() => selectTab("cases")}>
-          Cases
+          Active cases
         </TabButton>
         <TabButton active={tab === "mn"} onClick={() => selectTab("mn")}>
           Minnesota
         </TabButton>
       </div>
 
-      {tab === "cases" && <CasesTab cases={cases} hospitals={hospitals} />}
+      {tab === "cases" && (
+        <CasesTab cases={cases} hospitals={hospitals} physicians={physicians} />
+      )}
       {tab === "mn" && <MinnesotaTab />}
     </div>
   );
@@ -79,8 +87,8 @@ function TabButton({
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`relative -mb-px px-4 py-2 font-medium transition ${
-        active ? "border-b-2 border-burn-700 text-burn-700" : "text-slate-500 hover:text-slate-700"
+      className={`min-h-[40px] rounded-lg px-4 text-[13px] font-semibold transition ${
+        active ? "bg-ink-900 text-white shadow-sm" : "text-ink-500 hover:text-ink-800"
       }`}
     >
       {children}

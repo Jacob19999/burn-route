@@ -21,6 +21,9 @@ export async function GET(req: Request) {
       transferredAt: r.transferred_at,
       tbsaPercent: r.tbsa_percent == null ? null : Number(r.tbsa_percent),
       mechanism: r.mechanism ?? null,
+      additionalMechanisms: Array.isArray(r.additional_mechanisms)
+        ? (r.additional_mechanisms as string[])
+        : [],
       ageYears: r.age_years == null ? null : Number(r.age_years),
       tier: r.tier ?? null,
       physicianName: r.physician_name ?? null,

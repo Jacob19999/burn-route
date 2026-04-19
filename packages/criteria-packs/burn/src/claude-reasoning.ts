@@ -24,6 +24,7 @@ export async function claudeReasoningPass(
       weightKg: caseInput.weightKg ?? null,
       tbsaPercent: caseInput.tbsaPercent,
       mechanism: caseInput.mechanism,
+      additionalMechanisms: caseInput.additionalMechanisms ?? [],
       inhalationInjury: caseInput.inhalationInjury,
       comorbidities: caseInput.comorbidities,
       notes: caseInput.notes ?? null,

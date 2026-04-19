@@ -353,13 +353,29 @@ async function main() {
     .filter((id): id is string => !!id);
 
   const rng = rand(20260418);
+  // Multi-mechanism demo presets: every 5th case carries one or two extra
+  // mechanisms so the admin UI exercises the primary-plus-additional state.
+  // Keyed by row index so reruns stay deterministic alongside `rand`.
+  const EXTRA_MECHANISMS_BY_INDEX: Record<number, Mechanism[]> = {
+    3: ["inhalation", "chemical"],
+    8: ["electrical"],
+    14: ["chemical", "contact"],
+  };
   const caseRows = PATIENT_LOCATIONS.map(([lat, lng, town], i) => {
     const status = flattened[i % flattened.length]!;
     const phys = PHYSICIANS[i % PHYSICIANS.length]!;
     const mechanism = pick(MECHANISMS, i) as Mechanism;
+    const rawExtras = EXTRA_MECHANISMS_BY_INDEX[i] ?? [];
+    const additionalMechanisms = rawExtras.filter((m) => m !== mechanism);
     const tbsa = Math.round((5 + rng() * 30) * 10) / 10;
     const age = Math.max(1, Math.floor(2 + rng() * 78));
-    const inhal = rng() < 0.25;
+    // Auto-sync: if either the primary or any additional mechanism is
+    // inhalation, flag the inhalation_injury boolean so downstream
+    // briefings agree with the check constraint we added in 0016.
+    const inhal =
+      mechanism === "inhalation" ||
+      additionalMechanisms.includes("inhalation") ||
+      rng() < 0.25;
     const tier = tierFor(tbsa, inhal);
     const recommendedId = burnCenterIds[i % burnCenterIds.length];
     const confirmed = status === "routed" || status === "transferred" || status === "closed";
@@ -379,6 +395,7 @@ async function main() {
       age_years: age,
       tbsa_percent: tbsa,
       mechanism,
+      additional_mechanisms: additionalMechanisms,
       inhalation_injury: inhal,
       comorbidities: [],
       notes: `[demo] ${town} seed`,

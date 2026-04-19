@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -19,6 +19,38 @@ const patientIcon = L.divIcon({
   iconSize: [60, 22],
   iconAnchor: [30, 11],
 });
+
+// Numbered pin that matches the card rank on the right side so clinicians can
+// correlate map markers to list items at a glance. The primary (#1) is
+// emphasized; backups fade slightly so the recommended route reads first.
+function rankedIcon(rank: number, isPrimary: boolean) {
+  const bg = isPrimary ? "#c2410c" : "#1f2937";
+  const ring = isPrimary ? "#fed7aa" : "#e5e7eb";
+  return L.divIcon({
+    className: "triaggent-hosp-marker",
+    html: `
+      <div style="position:relative;width:28px;height:36px;">
+        <div style="
+          position:absolute;left:50%;top:0;transform:translateX(-50%);
+          width:26px;height:26px;border-radius:9999px;
+          background:${bg};color:white;
+          display:flex;align-items:center;justify-content:center;
+          font-size:12px;font-weight:700;
+          border:2px solid ${ring};
+          box-shadow:0 2px 6px rgba(0,0,0,0.35);
+        ">${rank}</div>
+        <div style="
+          position:absolute;left:50%;top:22px;transform:translateX(-50%);
+          width:0;height:0;
+          border-left:5px solid transparent;border-right:5px solid transparent;
+          border-top:8px solid ${bg};
+          filter:drop-shadow(0 1px 1px rgba(0,0,0,0.25));
+        "></div>
+      </div>`,
+    iconSize: [28, 36],
+    iconAnchor: [14, 32],
+  });
+}
 
 interface Candidate {
   hospitalId: string;
@@ -44,19 +76,80 @@ function FitBounds({ points }: { points: Array<[number, number]> }) {
   return null;
 }
 
+// Spread markers that share identical (or near-identical) coordinates around
+// a tiny circle so stacked hospitals don't collapse into a single pin. We
+// only offset the *display* position — the connecting polyline still draws
+// to the true location so the route stays honest.
+function dedupePositions(
+  candidates: Candidate[],
+): Array<{ display: [number, number]; actual: [number, number] }> {
+  const buckets = new Map<string, number[]>();
+  candidates.forEach((c, i) => {
+    if (!c.location.lat || !c.location.lng) return;
+    const key = `${c.location.lat.toFixed(4)},${c.location.lng.toFixed(4)}`;
+    const list = buckets.get(key) ?? [];
+    list.push(i);
+    buckets.set(key, list);
+  });
+
+  const result: Array<{ display: [number, number]; actual: [number, number] } | null> =
+    candidates.map(() => null);
+
+  buckets.forEach((indices) => {
+    if (indices.length === 1) {
+      const i = indices[0];
+      const { lat, lng } = candidates[i].location;
+      result[i] = { display: [lat, lng], actual: [lat, lng] };
+      return;
+    }
+    // Ring the co-located hospitals around a ~60m circle. At city zoom this
+    // separates them visibly while staying on the same block.
+    const radiusDeg = 0.0006;
+    indices.forEach((ci, k) => {
+      const { lat, lng } = candidates[ci].location;
+      const angle = (2 * Math.PI * k) / indices.length;
+      const dLat = radiusDeg * Math.sin(angle);
+      const dLng = (radiusDeg * Math.cos(angle)) / Math.cos((lat * Math.PI) / 180);
+      result[ci] = { display: [lat + dLat, lng + dLng], actual: [lat, lng] };
+    });
+  });
+
+  return result.filter((r): r is { display: [number, number]; actual: [number, number] } =>
+    r !== null,
+  );
+}
+
 export function RouteMap({ patient, candidates }: Props) {
-  const top3 = candidates.slice(0, 3).filter((c) => c.location.lat && c.location.lng);
+  // Render every ranked candidate, not just a top slice — the list on the
+  // right shows all of them, so the map should too. Filter only candidates
+  // that actually have usable coords.
+  const ranked = candidates.filter((c) => c.location.lat && c.location.lng);
+
+  const positions = useMemo(() => dedupePositions(ranked), [ranked]);
+
   const points: Array<[number, number]> = [
     [patient.lat, patient.lng],
-    ...top3.map((c) => [c.location.lat, c.location.lng] as [number, number]),
+    ...positions.map((p) => p.actual),
   ];
 
+  // Route-line color fades with rank so the primary recommendation pops and
+  // lower-ranked backups recede. Works for any N, not just 3.
+  const lineColor = (rank: number) => {
+    if (rank === 0) return "#c2410c"; // primary
+    if (rank === 1) return "#ea580c";
+    if (rank === 2) return "#f97316";
+    return "#fdba74"; // 4+
+  };
+
   return (
-    <div className="h-80 w-full overflow-hidden rounded-md border border-slate-200 shadow-sm">
+    <div className="h-80 w-full overflow-hidden">
       <MapContainer
         center={[patient.lat, patient.lng]}
         zoom={6}
-        scrollWheelZoom={false}
+        scrollWheelZoom
+        touchZoom
+        dragging
+        doubleClickZoom
         style={{ height: "100%", width: "100%" }}
       >
         <TileLayer
@@ -67,20 +160,27 @@ export function RouteMap({ patient, candidates }: Props) {
         <Marker position={[patient.lat, patient.lng]} icon={patientIcon}>
           <Popup>Patient location</Popup>
         </Marker>
-        {top3.map((c, i) => {
+        {ranked.map((c, i) => {
+          const pos = positions[i];
+          if (!pos) return null;
           const line: Array<[number, number]> = [
             [patient.lat, patient.lng],
-            [c.location.lat, c.location.lng],
+            pos.actual,
           ];
-          const color = i === 0 ? "#c2410c" : i === 1 ? "#ea580c" : "#f97316";
+          const color = lineColor(i);
           const dashArray = c.transportMode === "air" ? "8,6" : undefined;
           return (
             <div key={c.hospitalId}>
               <Polyline
                 positions={line}
-                pathOptions={{ color, weight: 3, dashArray, opacity: 0.85 }}
+                pathOptions={{
+                  color,
+                  weight: i === 0 ? 3.5 : 2.5,
+                  dashArray,
+                  opacity: i === 0 ? 0.9 : 0.7,
+                }}
               />
-              <Marker position={[c.location.lat, c.location.lng]}>
+              <Marker position={pos.display} icon={rankedIcon(i + 1, i === 0)}>
                 <Popup>
                   <strong>#{i + 1} {c.name}</strong>
                   <br />

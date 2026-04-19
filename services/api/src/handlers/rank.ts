@@ -2,7 +2,7 @@ import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { randomUUID } from "node:crypto";
 import { CaseInputSchema, supabaseService, resolveLocation, splitZipEntry } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
-import { burnPack } from "@triaggent/criteria-pack-burn";
+import { burnPack, classifyAbaCriteria } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry, edgeCacheProvider } from "@triaggent/capability-registry";
 import { dualModeTransport } from "@triaggent/transport";
 import { ok, bad } from "../lib/response.js";
@@ -77,13 +77,25 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const ip = event.headers?.["x-forwarded-for"]?.split(",")[0]?.trim() ?? event.requestContext.http.sourceIp;
   const userAgent = event.headers?.["user-agent"];
   logger.appendKeys({ caseId });
-  logger.info("rank_request", { mechanism: parsed.data.mechanism, tbsa: parsed.data.tbsaPercent, age: parsed.data.ageYears });
+  logger.info("rank_request", {
+    mechanism: parsed.data.mechanism,
+    additionalMechanisms: parsed.data.additionalMechanisms,
+    tbsa: parsed.data.tbsaPercent,
+    age: parsed.data.ageYears,
+  });
   try {
-    const recommendation = await engine.rank({
+    const ranked = await engine.rank({
       ...parsed.data,
       patientLocation: { lat: resolved.lat, lng: resolved.lng },
       caseId,
     });
+    // Attach ABA-criteria verdict so downstream surfaces (UI, voice
+    // briefing, transfer PDF) can distinguish mandated transfers from
+    // courtesy rankings on sub-threshold cases.
+    const recommendation = {
+      ...ranked,
+      abaCriteria: classifyAbaCriteria(parsed.data),
+    };
 
     // Enrich with capacity-cache hits + bed-sufficiency for the cohort size.
     const patientCount = parsed.data.patientCount;
@@ -131,7 +143,10 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   } catch (err) {
     // Tier D: pipeline failure — serve edge-cached static list.
     logger.error("rank_pipeline_failed", { err: err instanceof Error ? err.message : String(err) });
-    const rec = await engine.fallback("registry_failure", caseId);
+    const fallback = await engine.fallback("registry_failure", caseId);
+    // Clinical inputs are still valid in the Tier-D path — the verdict is
+    // independent of which candidate registry served the list.
+    const rec = { ...fallback, abaCriteria: classifyAbaCriteria(parsed.data) };
     try {
       await persistCase({ caseId, input: parsed.data, resolved, recommendation: rec, ip, userAgent });
     } catch (e) {
@@ -157,6 +172,7 @@ async function persistCase(args: {
     weight_kg: args.input.weightKg ?? null,
     tbsa_percent: args.input.tbsaPercent,
     mechanism: args.input.mechanism,
+    additional_mechanisms: args.input.additionalMechanisms,
     inhalation_injury: args.input.inhalationInjury,
     comorbidities: args.input.comorbidities,
     notes: args.input.notes ?? null,

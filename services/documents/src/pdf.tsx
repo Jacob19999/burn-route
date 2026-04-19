@@ -14,6 +14,12 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 10, color: "#64748b", marginTop: 2 },
   watermarkBanner: { backgroundColor: "#fef3c7", borderWidth: 1, borderColor: "#f59e0b", padding: 8, marginBottom: 12 },
   watermarkText: { fontSize: 11, fontWeight: 700, color: "#92400e", textAlign: "center", letterSpacing: 1 },
+  // Red-outlined banner for sub-threshold courtesy transfers. Sits at the top
+  // of the page so the receiving team sees the "optional" framing before
+  // reading the clinical narrative.
+  optionalBanner: { backgroundColor: "#fee2e2", borderWidth: 1, borderColor: "#b91c1c", padding: 8, marginBottom: 12 },
+  optionalBannerTitle: { fontSize: 11, fontWeight: 700, color: "#991b1b", textAlign: "center", letterSpacing: 1 },
+  optionalBannerBody: { fontSize: 9, color: "#7f1d1d", textAlign: "center", marginTop: 2 },
   section: { marginBottom: 14 },
   sectionHead: { fontSize: 11, fontWeight: 700, color: "#1e293b", marginBottom: 6, textTransform: "uppercase", letterSpacing: 1 },
   kvRow: { flexDirection: "row", marginBottom: 2 },
@@ -28,14 +34,36 @@ const styles = StyleSheet.create({
 
 interface TransferPdfProps {
   caseId: string;
-  caseInput: Pick<CaseInput, "ageYears" | "tbsaPercent" | "mechanism" | "inhalationInjury" | "comorbidities" | "weightKg" | "notes">;
+  caseInput: Pick<
+    CaseInput,
+    | "ageYears"
+    | "tbsaPercent"
+    | "mechanism"
+    | "additionalMechanisms"
+    | "inhalationInjury"
+    | "comorbidities"
+    | "weightKg"
+    | "notes"
+  >;
   recommendation: RoutingRecommendation;
   fields: TransferDocFields;
+}
+
+function renderMechanismLine(
+  input: Pick<CaseInput, "mechanism" | "additionalMechanisms" | "inhalationInjury">,
+): string {
+  const extras = input.additionalMechanisms ?? [];
+  const mechanismText =
+    extras.length > 0
+      ? `${input.mechanism} (primary); also: ${extras.join(", ")}`
+      : input.mechanism;
+  return `${mechanismText}${input.inhalationInjury ? " · inhalation injury" : ""}`;
 }
 
 export function TransferPdf({ caseId, caseInput, recommendation, fields }: TransferPdfProps) {
   const top3 = recommendation.candidates.slice(0, 3);
   const isTierB = recommendation.tier.charAt(0) === "B";
+  const abaOptional = recommendation.abaCriteria?.met === false;
   return (
     <Document>
       <Page size="LETTER" style={styles.page}>
@@ -45,6 +73,13 @@ export function TransferPdf({ caseId, caseInput, recommendation, fields }: Trans
             Case {caseId.slice(0, 8)} · tier {recommendation.tier} · generated {recommendation.generatedAt}
           </Text>
         </View>
+
+        {abaOptional && recommendation.abaCriteria && (
+          <View style={styles.optionalBanner}>
+            <Text style={styles.optionalBannerTitle}>OPTIONAL TRANSFER — ABA CRITERIA NOT MET</Text>
+            <Text style={styles.optionalBannerBody}>{recommendation.abaCriteria.reason}</Text>
+          </View>
+        )}
 
         {isTierB && (
           <View style={styles.watermarkBanner}>
@@ -56,7 +91,7 @@ export function TransferPdf({ caseId, caseInput, recommendation, fields }: Trans
           <Text style={styles.sectionHead}>Case</Text>
           <View style={styles.kvRow}><Text style={styles.kvKey}>Age</Text><Text style={styles.kvVal}>{caseInput.ageYears} yr{caseInput.weightKg ? ` · ${caseInput.weightKg} kg` : ""}</Text></View>
           <View style={styles.kvRow}><Text style={styles.kvKey}>TBSA</Text><Text style={styles.kvVal}>{caseInput.tbsaPercent}%</Text></View>
-          <View style={styles.kvRow}><Text style={styles.kvKey}>Mechanism</Text><Text style={styles.kvVal}>{caseInput.mechanism}{caseInput.inhalationInjury ? " · inhalation injury" : ""}</Text></View>
+          <View style={styles.kvRow}><Text style={styles.kvKey}>Mechanism</Text><Text style={styles.kvVal}>{renderMechanismLine(caseInput)}</Text></View>
           {caseInput.comorbidities && caseInput.comorbidities.length > 0 && (
             <View style={styles.kvRow}><Text style={styles.kvKey}>Comorbidities</Text><Text style={styles.kvVal}>{caseInput.comorbidities.join(", ")}</Text></View>
           )}

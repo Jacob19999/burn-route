@@ -22,6 +22,9 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
       transferredAt: row.transferred_at,
       tbsaPercent: row.tbsa_percent == null ? null : Number(row.tbsa_percent),
       mechanism: row.mechanism ?? null,
+      additionalMechanisms: Array.isArray(row.additional_mechanisms)
+        ? (row.additional_mechanisms as string[])
+        : [],
       ageYears: row.age_years == null ? null : Number(row.age_years),
       tier: row.tier ?? null,
       physicianName: row.physician_name ?? null,

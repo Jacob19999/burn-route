@@ -77,6 +77,6 @@ export const burnPack: CriteriaPack<CaseInput> = {
 };
 
 export default burnPack;
-export { evaluateCase, uniqueRequiredTags } from "./rules.js";
+export { evaluateCase, uniqueRequiredTags, classifyAbaCriteria } from "./rules.js";
 export { claudeReasoningPass } from "./claude-reasoning.js";
 export { ABA_CRITERIA_GROUNDING } from "./grounding.js";

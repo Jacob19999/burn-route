@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { BEI_GRADIENT } from "./bei-colors";
 import type { MapLayerKey } from "./MinnesotaMap";
-import type { LiveResponse, PastCase, PastCaseDetail } from "./types";
+import type { LivePatient, LiveResponse, PastCase, PastCaseDetail } from "./types";
 
 interface Props {
   layer: MapLayerKey;
@@ -26,6 +26,105 @@ const LAYER_OPTIONS: Array<{ value: MapLayerKey; label: string }> = [
   { value: "off", label: "No overlay" },
 ];
 
+// Filter option values for the Active Patients section.
+type TbsaFilter = "any" | "lt10" | "10_19" | "20_29" | "gte30";
+type AgeFilter = "any" | "ped" | "adult" | "elderly";
+type DateFilter = "any" | "1h" | "24h" | "7d";
+type StatusFilter = "any" | "intake" | "routed";
+
+const MECHANISM_FILTER_OPTIONS = [
+  "flame",
+  "scald",
+  "chemical",
+  "electrical",
+  "contact",
+  "inhalation",
+  "other",
+] as const;
+type MechanismFilter = (typeof MECHANISM_FILTER_OPTIONS)[number];
+
+const TBSA_OPTIONS: Array<{ value: TbsaFilter; label: string }> = [
+  { value: "any", label: "Any TBSA" },
+  { value: "lt10", label: "< 10%" },
+  { value: "10_19", label: "10–19%" },
+  { value: "20_29", label: "20–29%" },
+  { value: "gte30", label: "≥ 30%" },
+];
+const AGE_OPTIONS: Array<{ value: AgeFilter; label: string }> = [
+  { value: "any", label: "Any age" },
+  { value: "ped", label: "Pediatric (<18)" },
+  { value: "adult", label: "Adult (18–64)" },
+  { value: "elderly", label: "Elderly (65+)" },
+];
+const DATE_OPTIONS: Array<{ value: DateFilter; label: string }> = [
+  { value: "any", label: "Any time" },
+  { value: "1h", label: "Last hour" },
+  { value: "24h", label: "Last 24h" },
+  { value: "7d", label: "Last 7 days" },
+];
+const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
+  { value: "any", label: "Any status" },
+  { value: "intake", label: "Awaiting plan" },
+  { value: "routed", label: "Plan confirmed" },
+];
+
+const DATE_WINDOW_MS: Record<Exclude<DateFilter, "any">, number> = {
+  "1h": 60 * 60 * 1000,
+  "24h": 24 * 60 * 60 * 1000,
+  "7d": 7 * 24 * 60 * 60 * 1000,
+};
+
+function matchesTbsa(v: number | null, f: TbsaFilter): boolean {
+  if (f === "any") return true;
+  if (v == null) return false;
+  switch (f) {
+    case "lt10":
+      return v < 10;
+    case "10_19":
+      return v >= 10 && v < 20;
+    case "20_29":
+      return v >= 20 && v < 30;
+    case "gte30":
+      return v >= 30;
+  }
+}
+
+function matchesAge(v: number | null, f: AgeFilter): boolean {
+  if (f === "any") return true;
+  if (v == null) return false;
+  switch (f) {
+    case "ped":
+      return v < 18;
+    case "adult":
+      return v >= 18 && v < 65;
+    case "elderly":
+      return v >= 65;
+  }
+}
+
+function matchesDate(createdAt: string, f: DateFilter, now: number): boolean {
+  if (f === "any") return true;
+  const t = new Date(createdAt).getTime();
+  if (!Number.isFinite(t)) return false;
+  return now - t <= DATE_WINDOW_MS[f];
+}
+
+// Mechanism filter: OR across the selection — a patient matches if ANY of
+// the case's mechanisms (primary or additional) is in the selected set.
+// Empty selection = no filter, matches everyone.
+function matchesMechanism(
+  primary: string | null,
+  additional: string[] | undefined,
+  selected: Set<MechanismFilter>,
+): boolean {
+  if (selected.size === 0) return true;
+  if (primary && selected.has(primary as MechanismFilter)) return true;
+  for (const m of additional ?? []) {
+    if (selected.has(m as MechanismFilter)) return true;
+  }
+  return false;
+}
+
 export function Sidebar({
   layer,
   onLayerChange,
@@ -36,6 +135,55 @@ export function Sidebar({
   onSelectPast,
 }: Props) {
   const activePatients = focusedDetail ? [] : live?.activePatients ?? [];
+
+  const [tbsaFilter, setTbsaFilter] = useState<TbsaFilter>("any");
+  const [ageFilter, setAgeFilter] = useState<AgeFilter>("any");
+  const [dateFilter, setDateFilter] = useState<DateFilter>("any");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("any");
+  const [mechanismFilter, setMechanismFilter] = useState<Set<MechanismFilter>>(
+    () => new Set(),
+  );
+
+  function toggleMechanismFilter(m: MechanismFilter) {
+    setMechanismFilter((prev) => {
+      const next = new Set(prev);
+      if (next.has(m)) next.delete(m);
+      else next.add(m);
+      return next;
+    });
+  }
+
+  const filteredActive: LivePatient[] = useMemo(() => {
+    const now = Date.now();
+    return activePatients
+      .filter((p) => matchesTbsa(p.tbsaPercent, tbsaFilter))
+      .filter((p) => matchesAge(p.ageYears, ageFilter))
+      .filter((p) => matchesDate(p.createdAt, dateFilter, now))
+      .filter((p) => (statusFilter === "any" ? true : p.status === statusFilter))
+      .filter((p) =>
+        matchesMechanism(p.mechanism, p.additionalMechanisms, mechanismFilter),
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+  }, [activePatients, tbsaFilter, ageFilter, dateFilter, statusFilter, mechanismFilter]);
+
+  const filtersActive =
+    tbsaFilter !== "any" ||
+    ageFilter !== "any" ||
+    dateFilter !== "any" ||
+    statusFilter !== "any" ||
+    mechanismFilter.size > 0;
+
+  function resetFilters() {
+    setTbsaFilter("any");
+    setAgeFilter("any");
+    setDateFilter("any");
+    setStatusFilter("any");
+    setMechanismFilter(new Set());
+  }
+
   const topCapacity = useMemo(() => {
     if (!live) return [];
     return [...live.facilities]
@@ -153,21 +301,104 @@ export function Sidebar({
           </Section>
 
           <Section
-            title={`Active Patients (${activePatients.length})`}
+            title={
+              filtersActive
+                ? `Active Patients (${filteredActive.length} of ${activePatients.length})`
+                : `Active Patients (${activePatients.length})`
+            }
             sub={live?.physicians ? `${live.physicians.length} physicians online` : undefined}
           >
+            <div className="mb-3 grid grid-cols-2 gap-1.5">
+              <FilterSelect
+                label="TBSA"
+                value={tbsaFilter}
+                onChange={(v) => setTbsaFilter(v as TbsaFilter)}
+                options={TBSA_OPTIONS}
+              />
+              <FilterSelect
+                label="Age"
+                value={ageFilter}
+                onChange={(v) => setAgeFilter(v as AgeFilter)}
+                options={AGE_OPTIONS}
+              />
+              <FilterSelect
+                label="Date"
+                value={dateFilter}
+                onChange={(v) => setDateFilter(v as DateFilter)}
+                options={DATE_OPTIONS}
+              />
+              <FilterSelect
+                label="Status"
+                value={statusFilter}
+                onChange={(v) => setStatusFilter(v as StatusFilter)}
+                options={STATUS_OPTIONS}
+              />
+            </div>
+            <div className="mb-3">
+              <div className="mb-1 text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+                Mechanism
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {MECHANISM_FILTER_OPTIONS.map((m) => {
+                  const active = mechanismFilter.has(m);
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => toggleMechanismFilter(m)}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-medium capitalize transition ${
+                        active
+                          ? "bg-burn-700 text-white"
+                          : "bg-slate-900 text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {filtersActive && (
+              <div className="mb-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="text-[10px] font-medium uppercase tracking-wide text-slate-400 hover:text-white"
+                >
+                  Reset filters
+                </button>
+              </div>
+            )}
             {activePatients.length === 0 && (
               <p className="text-xs text-slate-500">No active patients on the map.</p>
             )}
+            {activePatients.length > 0 && filteredActive.length === 0 && (
+              <p className="text-xs text-slate-500">
+                No active patients match the current filters.
+              </p>
+            )}
             <ul className="space-y-1.5">
-              {activePatients.map((p) => (
+              {filteredActive.map((p) => (
                 <li
                   key={p.caseId}
                   className="rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs"
                 >
                   <div className="flex items-baseline justify-between">
-                    <span className="font-semibold text-slate-200">
-                      {p.mechanism ?? "—"} · TBSA {p.tbsaPercent ?? "—"}%
+                    <span
+                      className="font-semibold capitalize text-slate-200"
+                      title={
+                        p.additionalMechanisms.length > 0
+                          ? `Primary: ${p.mechanism ?? "—"}; also: ${p.additionalMechanisms.join(", ")}`
+                          : undefined
+                      }
+                    >
+                      {p.mechanism ?? "—"}
+                      {p.additionalMechanisms.length > 0 && (
+                        <span className="ml-1 rounded bg-slate-800 px-1 py-0 text-[9px] font-medium normal-case text-slate-400">
+                          +{p.additionalMechanisms.length}
+                        </span>
+                      )}{" "}
+                      · TBSA {p.tbsaPercent ?? "—"}%
                     </span>
                     <span
                       className={`ml-2 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
@@ -216,8 +447,18 @@ export function Sidebar({
                       {p.status}
                     </span>
                   </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500">
-                    {p.mechanism ?? "—"} · TBSA {p.tbsaPercent ?? "—"}% · {p.ageYears ?? "—"}yo
+                  <div
+                    className="mt-0.5 text-[11px] capitalize text-slate-500"
+                    title={
+                      p.additionalMechanisms.length > 0
+                        ? `Primary: ${p.mechanism ?? "—"}; also: ${p.additionalMechanisms.join(", ")}`
+                        : undefined
+                    }
+                  >
+                    {p.mechanism ?? "—"}
+                    {p.additionalMechanisms.length > 0 && ` +${p.additionalMechanisms.length}`}
+                    {" "}
+                    · TBSA {p.tbsaPercent ?? "—"}% · {p.ageYears ?? "—"}yo
                   </div>
                   <div className="text-[10px] text-slate-600">
                     {p.physicianName ?? "unknown physician"} ·{" "}
@@ -230,6 +471,37 @@ export function Sidebar({
         </ul>
       </Section>
     </aside>
+  );
+}
+
+function FilterSelect({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: Array<{ value: string; label: string }>;
+}) {
+  return (
+    <label className="flex flex-col gap-0.5">
+      <span className="text-[9px] font-semibold uppercase tracking-wide text-slate-500">
+        {label}
+      </span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded border border-slate-800 bg-slate-900 px-1.5 py-1 text-[11px] text-slate-200 focus:border-burn-400 focus:outline-none focus:ring-1 focus:ring-burn-400"
+      >
+        {options.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -267,6 +539,12 @@ function FocusDetail({ detail }: { detail: PastCaseDetail }) {
         <dd>{detail.tier ?? "—"}</dd>
         <dt className="text-slate-500">Mechanism</dt>
         <dd className="capitalize">{detail.mechanism ?? "—"}</dd>
+        <dt className="text-slate-500">Additional</dt>
+        <dd className="capitalize">
+          {detail.additionalMechanisms.length > 0
+            ? detail.additionalMechanisms.join(", ")
+            : "—"}
+        </dd>
         <dt className="text-slate-500">TBSA</dt>
         <dd>{detail.tbsaPercent != null ? `${detail.tbsaPercent}%` : "—"}</dd>
         <dt className="text-slate-500">Age</dt>

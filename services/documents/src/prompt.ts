@@ -24,7 +24,11 @@ OUTPUT: JSON matching this exact schema. No prose outside the JSON.
 RULES:
 - Clinical, not marketing.
 - Do NOT invent vitals or diagnoses not present in the input.
-- Do NOT recommend treatments — only facilitate handoff.`;
+- Do NOT recommend treatments — only facilitate handoff.
+- aba_rationale MUST reflect payload.abaCriteria when present:
+  - If abaCriteria.met is true, begin the sentence with "Meets ABA criteria: " followed by the triggers.
+  - If abaCriteria.met is false, begin the sentence with "Optional transfer - ABA criteria not met: " followed by a paraphrase of abaCriteria.reason.
+  - If abaCriteria is absent (Tier-C/D paths), fall back to a best-fit one-liner based on the clinical inputs and recommended center.`;
 
 export interface TransferDocFields {
   impression: string;
@@ -34,13 +38,24 @@ export interface TransferDocFields {
 }
 
 export async function composeTransferFields(
-  caseInput: Pick<CaseInput, "ageYears" | "tbsaPercent" | "mechanism" | "inhalationInjury" | "comorbidities" | "weightKg" | "notes">,
+  caseInput: Pick<
+    CaseInput,
+    | "ageYears"
+    | "tbsaPercent"
+    | "mechanism"
+    | "additionalMechanisms"
+    | "inhalationInjury"
+    | "comorbidities"
+    | "weightKg"
+    | "notes"
+  >,
   recommendation: RoutingRecommendation,
 ): Promise<TransferDocFields> {
   const top = recommendation.candidates[0];
   const payload = {
     case: caseInput,
     tier: recommendation.tier,
+    abaCriteria: recommendation.abaCriteria ?? null,
     recommended: top ? { name: top.name, reasoning: top.reasoning, transportMinutes: top.transportMinutes, transportMode: top.transportMode } : null,
   };
 

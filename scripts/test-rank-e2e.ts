@@ -4,6 +4,8 @@ config({ path: resolve(process.cwd(), "../.env.local") });
 
 import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { handler as rankHandler } from "../services/api/src/handlers/rank.js";
+import { evaluateCase } from "@triaggent/criteria-pack-burn";
+import { CaseInputSchema } from "@triaggent/shared";
 
 // Three demo cases straight from Triaggent.md L575-578.
 const CASES = [
@@ -41,6 +43,23 @@ const CASES = [
       comorbidities: [],
     },
   },
+  {
+    // Regression: flame primary with chemical + electrical as additional
+    // mechanisms should fire BOTH the chemical_burn and electrical_burn
+    // rules, not just the one matching the primary. Keeps the rules.ts
+    // iteration over allMechanisms() honest against a realistic payload.
+    label: "Multi-mechanism — Texas, 22% flame + chemical + electrical, adult",
+    body: {
+      patientLocation: { lat: 31.0, lng: -97.5 },
+      ageYears: 47,
+      tbsaPercent: 22,
+      mechanism: "flame",
+      additionalMechanisms: ["chemical", "electrical"],
+      inhalationInjury: false,
+      comorbidities: [],
+    },
+    expectedRuleHits: ["chemical_burn", "electrical_burn"],
+  },
 ];
 
 function mockEvent(body: unknown): APIGatewayProxyEventV2 {
@@ -72,6 +91,31 @@ async function run() {
     console.log("\n" + "=".repeat(80));
     console.log(`CASE: ${c.label}`);
     console.log("=".repeat(80));
+
+    // Before hitting the handler, assert the static rule engine fires the
+    // expected hits. This isolates rule correctness from any Supabase /
+    // registry flakiness in the e2e path.
+    const expected = (c as { expectedRuleHits?: string[] }).expectedRuleHits;
+    if (expected && expected.length > 0) {
+      const parsed = CaseInputSchema.safeParse(c.body);
+      if (!parsed.success) {
+        console.error("  [rules] case body failed validation:", parsed.error.flatten());
+        process.exitCode = 1;
+      } else {
+        const hits = evaluateCase(parsed.data);
+        const firedRules = new Set(hits.map((h) => h.rule));
+        const missing = expected.filter((r) => !firedRules.has(r));
+        if (missing.length > 0) {
+          console.error(
+            `  [rules] FAIL — expected rule hits missing: ${missing.join(", ")} (fired: ${[...firedRules].join(", ")})`,
+          );
+          process.exitCode = 1;
+        } else {
+          console.log(`  [rules] OK — ${expected.join(", ")} all fired`);
+        }
+      }
+    }
+
     const result = await rankHandler(mockEvent(c.body), {} as never, () => undefined);
     if (!result || typeof result !== "object" || Array.isArray(result)) {
       console.log("unexpected handler return:", result);

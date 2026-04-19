@@ -85,7 +85,9 @@ type TractFeature = GeoJSON.Feature<GeoJSON.Geometry, Record<string, unknown>>;
 
 function styleTract(layer: MapLayerKey, props: Record<string, unknown>): L.PathOptions {
   if (layer === "off") {
-    return { fillOpacity: 0, weight: 0.5, color: "#1A2634" };
+    // Explicit transparent fillColor so Leaflet's setStyle merge doesn't
+    // leave a previous overlay's fillColor visible on hover.
+    return { fillColor: "transparent", fillOpacity: 0, weight: 0.5, color: "#1A2634" };
   }
   let fillColor = "#333";
   if (layer === "bei") {
@@ -104,6 +106,14 @@ function styleTract(layer: MapLayerKey, props: Record<string, unknown>): L.PathO
 export function MinnesotaMap({ layer, facilities, physicians, activePatients, focusedCase }: Props) {
   const [tracts, setTracts] = useState<GeoJSON.FeatureCollection | null>(null);
   const geoJsonRef = useRef<L.GeoJSON | null>(null);
+  // Keep the latest layer in a ref so mouseover/mouseout handlers registered
+  // once in onEachFeature always reset to the CURRENT overlay, not the
+  // captured initial one (otherwise hovering after switching overlays paints
+  // the old overlay's colors on the tract).
+  const layerRef = useRef<MapLayerKey>(layer);
+  useEffect(() => {
+    layerRef.current = layer;
+  }, [layer]);
 
   useEffect(() => {
     let cancelled = false;
@@ -171,12 +181,13 @@ export function MinnesotaMap({ layer, facilities, physicians, activePatients, fo
             l.on({
               mouseover: (e) => {
                 const t = e.target as L.Path;
+                if (layerRef.current === "off") return;
                 t.setStyle({ weight: 2, fillOpacity: 0.85 });
               },
               mouseout: (e) => {
                 const t = e.target as L.Path;
                 const props = (feature as TractFeature).properties ?? {};
-                t.setStyle(styleTract(layer, props));
+                t.setStyle(styleTract(layerRef.current, props));
               },
             });
             const props = (feature as TractFeature).properties ?? {};
@@ -257,7 +268,10 @@ export function MinnesotaMap({ layer, facilities, physicians, activePatients, fo
           <Popup>
             <div style={{ fontSize: 12, minWidth: 160 }}>
               <div style={{ fontWeight: 700 }}>Past patient</div>
-              <div>Tier {focusedCase.tier ?? "—"} · {focusedCase.mechanism ?? "—"}</div>
+              <div>
+                Tier {focusedCase.tier ?? "—"} ·{" "}
+                {formatMechanismSummary(focusedCase.mechanism, focusedCase.additionalMechanisms)}
+              </div>
               <div>TBSA {focusedCase.tbsaPercent ?? "—"}% · {focusedCase.ageYears ?? "—"}yo</div>
             </div>
           </Popup>
@@ -307,13 +321,22 @@ function FacilityPopup({ f }: { f: LiveFacility }) {
 }
 
 function PatientPopup({ pt, dest }: { pt: LivePatient; dest: LiveFacility | null }) {
+  const extras = pt.additionalMechanisms ?? [];
   return (
     <div style={{ fontSize: 12, minWidth: 180 }}>
       <div style={{ fontWeight: 700 }}>
         Patient · {pt.status === "routed" ? "Plan confirmed" : "Awaiting plan"}
       </div>
-      <div style={{ color: "#64748b", marginTop: 2 }}>
-        TBSA {pt.tbsaPercent ?? "—"}% · {pt.mechanism ?? "—"} · {pt.ageYears ?? "—"}yo
+      <div
+        style={{ color: "#64748b", marginTop: 2 }}
+        title={
+          extras.length
+            ? `Primary: ${pt.mechanism ?? "—"}; also: ${extras.join(", ")}`
+            : undefined
+        }
+      >
+        TBSA {pt.tbsaPercent ?? "—"}% ·{" "}
+        {formatMechanismSummary(pt.mechanism, extras)} · {pt.ageYears ?? "—"}yo
       </div>
       {dest && (
         <div style={{ marginTop: 6 }}>
@@ -323,6 +346,16 @@ function PatientPopup({ pt, dest }: { pt: LivePatient; dest: LiveFacility | null
       )}
     </div>
   );
+}
+
+// Compact mechanism string for map popups. Shows the primary with a "+N"
+// suffix when additional mechanisms are present, so the popup stays one-line
+// while making the extra-mechanism state visible at a glance. Hover/title
+// text (set by the caller) exposes the full list.
+function formatMechanismSummary(primary: string | null, extras: string[] | undefined | null): string {
+  const head = primary ?? "—";
+  const count = (extras ?? []).length;
+  return count > 0 ? `${head} +${count}` : head;
 }
 
 // Keep the pillarColor import used to avoid tree-shake breakage if sidebar

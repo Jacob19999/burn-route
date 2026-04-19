@@ -12,6 +12,7 @@ const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 // homepage at "/" is public; intake form, admin, and APIs stay gated.
 const isPublic = createRouteMatcher([
   "/",
+  "/methodology",
   "/sign-in(.*)",
   "/sign-up(.*)",
   "/clerk-(.*)",

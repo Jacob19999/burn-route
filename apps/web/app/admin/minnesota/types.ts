@@ -21,6 +21,7 @@ export interface LivePatient {
   physicianId: string | null;
   tbsaPercent: number | null;
   mechanism: string | null;
+  additionalMechanisms: string[];
   ageYears: number | null;
   createdAt: string;
 }
@@ -56,6 +57,7 @@ export interface PastCase {
   confirmedAt: string | null;
   tbsaPercent: number | null;
   mechanism: string | null;
+  additionalMechanisms: string[];
   ageYears: number | null;
   tier: string | null;
   physicianName: string | null;

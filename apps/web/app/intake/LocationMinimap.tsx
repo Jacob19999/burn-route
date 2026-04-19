@@ -21,53 +21,87 @@ const patientIcon = L.divIcon({
 });
 
 interface Props {
-  patient: { lat: number; lng: number } | null;
-  placeholder?: string;
+  patient: { lat: number; lng: number };
+  zoom?: number;
 }
 
 // Recenters the map whenever the pin moves. Without this the MapContainer
 // keeps its initial center and new coords would only show after a reload.
-function RecenterOnChange({ patient }: { patient: { lat: number; lng: number } | null }) {
+function RecenterOnChange({
+  patient,
+  zoom,
+}: {
+  patient: { lat: number; lng: number };
+  zoom: number;
+}) {
   const map = useMap();
   useEffect(() => {
-    if (!patient) return;
-    map.setView([patient.lat, patient.lng], 11, { animate: true });
-  }, [map, patient]);
+    map.setView([patient.lat, patient.lng], zoom, { animate: true });
+  }, [map, patient, zoom]);
   return null;
 }
 
-// Default view centered on the contiguous US so the empty state still looks
-// like a map rather than an arbitrary ocean tile.
-const DEFAULT_CENTER: [number, number] = [39.5, -98.35];
-const DEFAULT_ZOOM = 4;
-
-export default function LocationMinimap({ patient, placeholder }: Props) {
+// Presentational map that fills its parent. Empty-state / overlays /
+// confirmation chrome are composed in the parent (IntakeForm) so the
+// component stays reusable and the empty-state "awkward space" problem
+// is solved by not rendering it at all until a pin exists.
+export default function LocationMinimap({ patient, zoom = 11 }: Props) {
   return (
-    <div className="relative h-44 w-full overflow-hidden rounded-md border border-slate-200 shadow-sm md:h-full md:min-h-[180px]">
-      <MapContainer
-        center={patient ? [patient.lat, patient.lng] : DEFAULT_CENTER}
-        zoom={patient ? 11 : DEFAULT_ZOOM}
-        scrollWheelZoom={false}
-        zoomControl={false}
-        attributionControl={false}
-        style={{ height: "100%", width: "100%" }}
+    <MapContainer
+      center={[patient.lat, patient.lng]}
+      zoom={zoom}
+      scrollWheelZoom
+      touchZoom
+      dragging
+      doubleClickZoom
+      zoomControl={false}
+      attributionControl={false}
+      style={{ height: "100%", width: "100%" }}
+    >
+      <TileLayer
+        attribution="&copy; OpenStreetMap"
+        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+      />
+      <RecenterOnChange patient={patient} zoom={zoom} />
+      <ZoomButtons />
+      <Marker position={[patient.lat, patient.lng]} icon={patientIcon} />
+    </MapContainer>
+  );
+}
+
+// Custom +/- buttons. We hide Leaflet's default zoomControl because its
+// chunky gray tiles clash with the clinical surface; these match the
+// design system (rounded, white, ink border, large touch target for
+// pinch-equivalent tap on mobile). Positioned bottom-right so the
+// top-right stays free for the parent's "Change" action chip.
+function ZoomButtons() {
+  const map = useMap();
+  return (
+    <div className="leaflet-bottom leaflet-right">
+      <div
+        className="leaflet-control mb-2 mr-2 flex flex-col overflow-hidden rounded-xl border border-ink-200 bg-white/95 shadow-sm backdrop-blur"
+        onMouseDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
       >
-        <TileLayer
-          attribution="&copy; OpenStreetMap"
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
-        <RecenterOnChange patient={patient} />
-        {patient && (
-          <Marker position={[patient.lat, patient.lng]} icon={patientIcon} />
-        )}
-      </MapContainer>
-      {!patient && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-50/70">
-          <span className="rounded bg-white/90 px-2 py-1 text-xs text-slate-500 shadow-sm">
-            {placeholder ?? "Enter a location to see it on the map"}
-          </span>
-        </div>
-      )}
+        <button
+          type="button"
+          aria-label="Zoom in"
+          className="flex h-8 w-8 items-center justify-center text-lg font-semibold text-ink-700 transition hover:bg-ink-50 active:bg-ink-100"
+          onClick={() => map.zoomIn()}
+        >
+          +
+        </button>
+        <div className="h-px w-full bg-ink-100" />
+        <button
+          type="button"
+          aria-label="Zoom out"
+          className="flex h-8 w-8 items-center justify-center text-lg font-semibold text-ink-700 transition hover:bg-ink-50 active:bg-ink-100"
+          onClick={() => map.zoomOut()}
+        >
+          −
+        </button>
+      </div>
     </div>
   );
 }

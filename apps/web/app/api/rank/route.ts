@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { CaseInputSchema, supabaseService, resolveLocation, splitZipEntry } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
-import { burnPack } from "@triaggent/criteria-pack-burn";
+import { burnPack, classifyAbaCriteria } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
 import { dualModeTransport } from "@triaggent/transport";
 
@@ -48,11 +48,17 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "could not resolve patient location", input: parsed.data.patientLocation }, { status: 422 });
   }
   try {
-    const recommendation = await engine.rank({
+    const ranked = await engine.rank({
       ...parsed.data,
       patientLocation: { lat: resolved.lat, lng: resolved.lng },
       caseId: randomUUID(),
     });
+    // Attach ABA-criteria verdict so the UI, voice briefing, and transfer
+    // PDF can distinguish mandated transfers from courtesy rankings.
+    const recommendation = {
+      ...ranked,
+      abaCriteria: classifyAbaCriteria(parsed.data),
+    };
 
     // Enrich with fresh capacity_signals + bed-sufficiency for the cohort size.
     const ids = recommendation.candidates.map((c) => c.hospitalId);
@@ -114,6 +120,7 @@ export async function POST(req: Request) {
         weight_kg: parsed.data.weightKg ?? null,
         tbsa_percent: parsed.data.tbsaPercent,
         mechanism: parsed.data.mechanism,
+        additional_mechanisms: parsed.data.additionalMechanisms,
         inhalation_injury: parsed.data.inhalationInjury,
         comorbidities: parsed.data.comorbidities,
         notes: parsed.data.notes ?? null,

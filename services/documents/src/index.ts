@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { CaseInputSchema, resolveLocation, supabaseService } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
-import { burnPack } from "@triaggent/criteria-pack-burn";
+import { burnPack, classifyAbaCriteria } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry, edgeCacheProvider } from "@triaggent/capability-registry";
 import { dualModeTransport } from "@triaggent/transport";
 import { generateBriefingScript, synthesizeToMp3, putObject } from "@triaggent/voice-agents";
@@ -60,18 +60,23 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     caseId,
   });
 
+  // Attach ABA-criteria verdict up front so both the briefing script and
+  // the PDF composer receive the same classification regardless of any
+  // physician-override reshuffle below.
+  const abaCriteria = classifyAbaCriteria(parsed.data);
+
   // Physician-override: if the client supplied a selectedHospitalId (because
   // they picked a non-top candidate on /confirm), splice it to index 0 so
   // briefing.ts + prompt.ts — both of which treat candidates[0] as the
   // chosen hospital — narrate the right plan. Mode toggle is applied to
   // the promoted candidate; transportMinutes is left as-is for v1.
-  let recommendation = ranked;
+  let recommendation = { ...ranked, abaCriteria };
   if (parsed.data.selectedHospitalId) {
     const idx = ranked.candidates.findIndex((c) => c.hospitalId === parsed.data.selectedHospitalId);
     if (idx > 0) {
       const chosen = ranked.candidates[idx];
       const rest = ranked.candidates.filter((_, i) => i !== idx);
-      recommendation = { ...ranked, candidates: [chosen, ...rest] };
+      recommendation = { ...recommendation, candidates: [chosen, ...rest] };
     }
     if (parsed.data.confirmedTransportMode && recommendation.candidates[0]) {
       const head = recommendation.candidates[0];
@@ -92,6 +97,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       weight_kg: parsed.data.weightKg ?? null,
       tbsa_percent: parsed.data.tbsaPercent,
       mechanism: parsed.data.mechanism,
+      additional_mechanisms: parsed.data.additionalMechanisms,
       inhalation_injury: parsed.data.inhalationInjury,
       comorbidities: parsed.data.comorbidities,
       notes: parsed.data.notes ?? null,
@@ -107,6 +113,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     weightKg: parsed.data.weightKg,
     tbsaPercent: parsed.data.tbsaPercent,
     mechanism: parsed.data.mechanism,
+    additionalMechanisms: parsed.data.additionalMechanisms,
     inhalationInjury: parsed.data.inhalationInjury,
     comorbidities: parsed.data.comorbidities,
     notes: parsed.data.notes,

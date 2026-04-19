@@ -1,106 +1,208 @@
 import Link from "next/link";
+import { TopBar, Card, ButtonLink, SectionLabel, Badge } from "./components/ui";
+import { ArrowRightIcon, FlameIcon, MapPinIcon, PulseIcon, ClockIcon, ShieldIcon } from "./components/ui";
+
+// Landing / marketing surface for Triaggent. Mirrors the top-left card
+// in the graphic-design handoff: calm clinical hero, three-step workflow
+// list, dual CTAs (emergency orange + secondary), map preview at the
+// bottom as supporting evidence (not the hero).
+//
+// The <TopBar> only renders in demo mode. When Clerk is enabled the
+// root layout (clerk-shell.tsx) already mounts an equivalent header
+// with sign-in controls; rendering a second one here produced a
+// double-stacked header on /.
+const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
 export default function Home() {
   return (
-    <main className="min-h-screen bg-white">
+    <main className="min-h-screen bg-canvas">
+      {!CLERK_ENABLED && (
+        <TopBar
+          rightSlot={
+            <Link
+              href="/admin"
+              className="hidden rounded-full border border-ink-100 bg-white px-3 py-1 text-[11px] font-semibold text-ink-500 hover:text-ink-900 md:inline-block"
+            >
+              Admin
+            </Link>
+          }
+        />
+      )}
+
       {/* Hero */}
-      <section className="border-b border-slate-100 bg-gradient-to-b from-slate-50 to-white">
-        <div className="mx-auto max-w-5xl px-6 py-20 md:py-28">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/triaggent-logo-and-name.svg"
-            alt="Triaggent"
-            className="h-20 w-auto md:h-24"
-          />
-          <h1 className="mt-10 max-w-3xl text-4xl font-semibold leading-tight tracking-tight text-slate-900 md:text-5xl">
-            The autonomous burn-care referral agent.
-          </h1>
-          <p className="mt-5 max-w-2xl text-lg text-slate-600">
-            Enter clinical parameters. Triaggent ranks regional burn centers by
-            capability, real-time bed capacity, and transport time — and places
-            the calls so you don&rsquo;t have to.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link
-              href="/intake"
-              className="rounded-md bg-burn-700 px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-burn-900"
-            >
-              Start a triage
-            </Link>
-            <a
-              href="#how-it-works"
-              className="rounded-md border border-slate-200 px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              How it works
-            </a>
+      <section className="mx-auto max-w-7xl px-4 pt-10 md:px-8 md:pt-16">
+        <div className="grid gap-8 md:grid-cols-[1.1fr_1fr] md:gap-12">
+          <div className="flex flex-col justify-center">
+            <SectionLabel tone="accent">Clinical command interface</SectionLabel>
+            <h1 className="mt-4 font-display text-[36px] font-semibold leading-[1.05] tracking-tight text-ink-900 md:text-[56px]">
+              Burn transfer
+              <br />
+              recommendation
+              <br />
+              <span className="text-emergency-600">
+                in under 90 seconds.
+                <sup className="ml-0.5 text-[0.5em] font-medium text-ink-400">*</sup>
+              </span>
+            </h1>
+            <p className="mt-2 max-w-xl text-[12px] leading-relaxed text-ink-400 md:text-[13px]">
+              *Typical turnaround; complex cases may take longer.
+            </p>
+            <p className="mt-5 max-w-xl text-[16px] leading-relaxed text-ink-500 md:text-[17px]">
+              Enter location, TBSA, mechanism, and age. Triaggent ranks regional
+              burn centers by ABA criteria, live capacity, and transport time —
+              and places the calls so you don&rsquo;t have to.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <ButtonLink
+                href="/intake"
+                variant="emergency"
+                size="lg"
+                trailingIcon={<ArrowRightIcon className="h-5 w-5" />}
+              >
+                Start emergency triage
+              </ButtonLink>
+              <ButtonLink href="/methodology" variant="secondary" size="lg">
+                ABA Methodology
+              </ButtonLink>
+            </div>
+            <div className="mt-6 flex flex-wrap items-center gap-2">
+              <Badge tone="go" size="sm">ABA-weighted</Badge>
+              <Badge tone="info" size="sm">Live bed capacity</Badge>
+              <Badge tone="neutral" size="sm">Auditable</Badge>
+            </div>
           </div>
+
+          {/* Right: numbered workflow card */}
+          <Card variant="elevated" padding="lg" className="self-start">
+            <SectionLabel>How it works</SectionLabel>
+            <ol className="mt-4 space-y-5">
+              <WorkflowStep
+                n={1}
+                icon={<FlameIcon className="h-5 w-5" />}
+                title="Apply ABA criteria"
+                body="Enter age, burn percent, and clinical details. Triaggent only shows ABA-verified, capability-matched centers."
+              />
+              <WorkflowStep
+                n={2}
+                icon={<PulseIcon className="h-5 w-5" />}
+                title="Check capacity"
+                body="Live bed signals, cached within minutes. Degraded signals auto-trigger a transfer-coordinator call."
+              />
+              <WorkflowStep
+                n={3}
+                icon={<MapPinIcon className="h-5 w-5" />}
+                title="Recommend route + center"
+                body="Ranked by ABA match, capacity confidence, and ground + air transport time to the patient's location."
+              />
+            </ol>
+          </Card>
         </div>
       </section>
 
-      {/* What it does */}
-      <section id="how-it-works" className="mx-auto max-w-5xl px-6 py-20">
-        <h2 className="text-2xl font-semibold text-slate-900">
-          From referring ED to accepting burn center, in minutes.
-        </h2>
-        <div className="mt-10 grid gap-8 md:grid-cols-3">
-          <Step
-            n="1"
-            title="Capture"
-            body="A referring clinician enters TBSA, depth, age, airway involvement, and ZIP. No EHR integration required."
-          />
-          <Step
-            n="2"
-            title="Rank"
-            body="Triaggent scores every regional center on ABA capability, live bed capacity, and ground/air transport time from the patient's location."
-          />
-          <Step
-            n="3"
-            title="Place the call"
-            body="The agent calls the top-ranked center to confirm acceptance, logs the conversation, and returns a verified destination."
-          />
+      {/* Secondary: audience / trust */}
+      <section className="mx-auto mt-20 max-w-7xl px-4 md:px-8">
+        <div className="grid gap-4 md:grid-cols-3">
+          <Card padding="md">
+            <div className="flex items-center gap-2">
+              <ShieldIcon className="h-4 w-4 text-go-600" />
+              <SectionLabel>Designed for</SectionLabel>
+            </div>
+            <p className="mt-3 font-display text-[20px] font-semibold text-ink-900">
+              Rural EDs & EMS
+            </p>
+            <p className="mt-2 text-[14px] leading-relaxed text-ink-500">
+              One-screen intake. No EHR integration. Works from a laptop or an
+              iPad in the ambulance bay.
+            </p>
+          </Card>
+          <Card padding="md">
+            <div className="flex items-center gap-2">
+              <ClockIcon className="h-4 w-4 text-nav-700" />
+              <SectionLabel>Time-critical</SectionLabel>
+            </div>
+            <p className="mt-3 font-display text-[20px] font-semibold text-ink-900">
+              &lt; 90 second decision
+            </p>
+            <p className="mt-2 text-[14px] leading-relaxed text-ink-500">
+              Replaces phone trees and stale capability lists with a single,
+              auditable recommendation.
+            </p>
+          </Card>
+          <Card padding="md">
+            <div className="flex items-center gap-2">
+              <PulseIcon className="h-4 w-4 text-emergency-600" />
+              <SectionLabel>Always on</SectionLabel>
+            </div>
+            <p className="mt-3 font-display text-[20px] font-semibold text-ink-900">
+              Graceful degradation
+            </p>
+            <p className="mt-2 text-[14px] leading-relaxed text-ink-500">
+              When signals go stale, Triaggent surfaces the next best option and
+              tells you why — never a blank screen.
+            </p>
+          </Card>
         </div>
       </section>
 
-      {/* Who it's for */}
-      <section className="border-t border-slate-100 bg-slate-50">
-        <div className="mx-auto max-w-5xl px-6 py-20">
-          <h2 className="text-2xl font-semibold text-slate-900">Built for the moments that count.</h2>
-          <p className="mt-4 max-w-2xl text-slate-600">
-            Burn transfer decisions still happen over phone trees and outdated
-            capability lists. Triaggent replaces that with a single, auditable
-            workflow — designed for rural EDs, EMS dispatch, and regional burn
-            networks.
-          </p>
-          <div className="mt-8">
-            <Link
-              href="/intake"
-              className="rounded-md bg-burn-700 px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-burn-900"
-            >
-              Try the intake form
-            </Link>
+      {/* CTA */}
+      <section className="mx-auto mt-20 max-w-7xl px-4 pb-20 md:px-8">
+        <Card variant="callout" padding="lg" className="md:flex md:items-center md:justify-between md:gap-8">
+          <div>
+            <SectionLabel tone="accent">Ready when seconds matter</SectionLabel>
+            <h2 className="mt-3 font-display text-[26px] font-semibold tracking-tight text-ink-900 md:text-[32px]">
+              Run your first triage now.
+            </h2>
+            <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-ink-500">
+              No patient identifiers required. Use age, location, TBSA, and
+              mechanism only.
+            </p>
           </div>
-        </div>
+          <div className="mt-5 flex flex-wrap items-center gap-3 md:mt-0">
+            <ButtonLink
+              href="/intake"
+              variant="emergency"
+              size="lg"
+              trailingIcon={<ArrowRightIcon className="h-5 w-5" />}
+            >
+              Start triage
+            </ButtonLink>
+          </div>
+        </Card>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-100">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-6 text-xs text-slate-500">
-          <span>&copy; {new Date().getFullYear()} Triaggent</span>
-          <span>Demo build &middot; not for clinical use</span>
+      <footer className="border-t border-ink-100 bg-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-[12px] text-ink-400 md:px-8">
+          <span>&copy; {new Date().getFullYear()} Triaggent · clinical command interface</span>
+          <span>Demo build · not for clinical use</span>
         </div>
       </footer>
     </main>
   );
 }
 
-function Step({ n, title, body }: { n: string; title: string; body: string }) {
+function WorkflowStep({
+  n,
+  icon,
+  title,
+  body,
+}: {
+  n: number;
+  icon: React.ReactNode;
+  title: string;
+  body: string;
+}) {
   return (
-    <div>
-      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-burn-700 text-sm font-semibold text-white">
-        {n}
+    <li className="flex gap-4">
+      <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink-900 text-white">
+        <span className="font-display text-[15px] font-semibold tabular-nums">{n}</span>
+        <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-emergency-600 text-white ring-2 ring-white">
+          <span className="scale-75">{icon}</span>
+        </span>
       </div>
-      <h3 className="mt-4 text-lg font-semibold text-slate-900">{title}</h3>
-      <p className="mt-2 text-sm leading-relaxed text-slate-600">{body}</p>
-    </div>
+      <div className="flex-1 pt-0.5">
+        <h3 className="font-display text-[16px] font-semibold text-ink-900">{title}</h3>
+        <p className="mt-1 text-[14px] leading-relaxed text-ink-500">{body}</p>
+      </div>
+    </li>
   );
 }

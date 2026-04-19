@@ -2,19 +2,212 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Triaggent clinical command-interface tokens.
+ *
+ * Colors are kept in sync with tailwind.config.ts (semantic palette:
+ * canvas / surface / ink / emergency / go / warn / stop / nav). Pages
+ * should prefer Tailwind utilities; raw CSS variables are available
+ * for cases where Tailwind classes can't reach (e.g. leaflet overrides,
+ * SVG fills, third-party components).
+ */
+
 :root {
-  --foreground: 15 23 42;
-  --background: 248 250 252;
+  --canvas: 244 246 250;      /* #F4F6FA */
+  --surface: 255 255 255;
+  --ink-900: 11 27 45;        /* #0B1B2D */
+  --ink-700: 30 41 59;        /* #1E293B */
+  --ink-500: 71 85 105;       /* #475569 */
+  --ink-300: 148 163 184;     /* #94A3B8 */
+  --border: 226 232 240;      /* #E2E8F0 */
+
+  --emergency-600: 234 88 12;
+  --emergency-700: 194 65 12;
+  --go-600: 5 150 105;
+  --warn-600: 217 119 6;
+  --stop-600: 220 38 38;
+  --nav-700: 29 78 216;
+
+  /* Apple-like focus ring — visible but not garish. */
+  --ring: 30 41 59;
 }
 
+html,
 body {
-  color: rgb(var(--foreground));
-  background: rgb(var(--background));
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: rgb(var(--ink-900));
+  background: rgb(var(--canvas));
+  font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-feature-settings: "cv11", "ss01", "ss03";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Tabular numbers everywhere we show ETAs, bed counts, confidence %.
+ * Restoring proportional figures for prose would require an explicit
+ * `font-variant-numeric: proportional-nums` on that element. */
+body {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Consistent focus ring — calm but clearly visible for keyboard users. */
+*:focus-visible {
+  outline: 2px solid rgb(var(--ring) / 0.6);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Killed the iOS tap highlight — we render our own pressed state. */
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
 }
 
 @layer components {
+  /* ------------------------------------------------------------------
+   * Clinical input — 44px+ touch target, generous padding, ink text,
+   * ink focus ring. Used everywhere patient data is entered.
+   * ---------------------------------------------------------------- */
   .input {
-    @apply w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-burn-500 focus:outline-none focus:ring-1 focus:ring-burn-500;
+    @apply w-full rounded-2xl border border-ink-100 bg-white px-4 py-3 text-[15px] text-ink-900 shadow-sm transition placeholder:text-ink-300;
+    @apply focus:border-ink-400 focus:outline-none focus:ring-4 focus:ring-ink-200/50;
   }
+
+  /* ------------------------------------------------------------------
+   * Clinical card — the visual atom. Every important surface should
+   * sit inside one of these. Rounded ≥18px, subtle border + soft
+   * shadow, generous padding. See components/ui/Card.tsx for the
+   * React wrapper with variants.
+   *
+   * Note: uses built-in `rounded-2xl` (16px) rather than the custom
+   * `rounded-card` token. Custom tokens resolve fine in JSX class lists
+   * (JIT parses content globs) but Tailwind v3 dev mode is inconsistent
+   * about resolving them inside @apply — sticking to stock radii here
+   * keeps the dev server happy while JSX still uses the full set.
+   * ---------------------------------------------------------------- */
+  .card {
+    @apply rounded-2xl border border-ink-100 bg-white shadow-card;
+  }
+
+  /* Eyebrow / section label — 12px uppercase letter-spaced.
+   * Matches the design spec typography hierarchy (section titles). */
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-eyebrow text-ink-400;
+  }
+
+  /* Primary display numeric — the 24–32px value on recommendation
+   * cards (transport minutes, confidence %, score). */
+  .display-num {
+    @apply font-display text-3xl font-semibold tracking-tight text-ink-900;
+  }
+}
+
+/* Leaflet panes live inside rounded-card wrappers; kill the sharp
+ * corner that peeks through on tiles. */
+.leaflet-container {
+  background: rgb(var(--canvas));
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* ------------------------------------------------------------------
+ * React Day Picker — re-themed to match the clinical palette.
+ * We scope overrides to `.triaggent-rdp` so library consumers that
+ * might want the stock theme elsewhere aren't affected.
+ * ---------------------------------------------------------------- */
+.triaggent-rdp.rdp-root {
+  --rdp-accent-color: #1D4ED8;            /* nav-700  */
+  --rdp-accent-background-color: #EFF6FF; /* nav-50   */
+  --rdp-today-color: #C2410C;             /* emergency-700 — "today" reads as an active clinical marker */
+  --rdp-day-height: 36px;
+  --rdp-day-width: 36px;
+  --rdp-day_button-height: 34px;
+  --rdp-day_button-width: 34px;
+  --rdp-nav_button-height: 2rem;
+  --rdp-nav_button-width: 2rem;
+  --rdp-nav-height: 2.25rem;
+
+  font-size: 13px;
+  color: rgb(var(--ink-700));
+  margin: 0;
+}
+
+.triaggent-rdp .rdp-caption_label,
+.triaggent-rdp .rdp-month_caption {
+  font-weight: 600;
+  color: rgb(var(--ink-800));
+}
+
+.triaggent-rdp .rdp-weekday {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgb(var(--ink-300));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.triaggent-rdp .rdp-day_button {
+  border-radius: 10px;
+}
+
+.triaggent-rdp .rdp-day_button:hover:not([disabled]) {
+  background: #F1F5F9; /* ink-50 */
+}
+
+.triaggent-rdp .rdp-today .rdp-day_button {
+  font-weight: 600;
+}
+
+.triaggent-rdp .rdp-selected .rdp-day_button {
+  background: var(--rdp-accent-color);
+  color: white;
+  border: 2px solid var(--rdp-accent-color);
+}
+
+.triaggent-rdp .rdp-selected .rdp-day_button:hover {
+  background: #1E40AF; /* nav-800 */
+}
+
+.triaggent-rdp .rdp-chevron {
+  fill: rgb(var(--ink-500));
+}
+
+.triaggent-rdp .rdp-button_previous:hover,
+.triaggent-rdp .rdp-button_next:hover {
+  background: #F1F5F9;
+  border-radius: 8px;
+}
+
+.triaggent-rdp .rdp-dropdowns {
+  gap: 0.5rem;
+}
+
+.triaggent-rdp .rdp-dropdown_root {
+  position: relative;
+}
+
+.triaggent-rdp .rdp-dropdown_root select.rdp-dropdown,
+.triaggent-rdp select.rdp-years_dropdown,
+.triaggent-rdp select.rdp-months_dropdown {
+  appearance: none;
+  background: white;
+  border: 1px solid rgb(var(--border));
+  border-radius: 8px;
+  padding: 4px 24px 4px 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgb(var(--ink-700));
+  cursor: pointer;
+}
+
+.triaggent-rdp .rdp-dropdown_root::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid rgb(var(--ink-500));
+  border-bottom: 1.5px solid rgb(var(--ink-500));
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
 }
