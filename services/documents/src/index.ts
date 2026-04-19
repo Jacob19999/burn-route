@@ -1,7 +1,18 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { CaseInputBaseSchema, resolveLocation, supabaseService, withCaseInputValidation } from "@triaggent/shared";
+import {
+  CaseInputBaseSchema,
+  resolveLocation,
+  supabaseService,
+  withCaseInputValidation,
+  normalizeToPatients,
+  profileHash,
+  profileToCaseInput,
+  allocateCohort,
+  type PatientProfile,
+  type RankedCandidate,
+} from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack, classifyAbaCriteria } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry, edgeCacheProvider } from "@triaggent/capability-registry";
@@ -75,8 +86,8 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   let recommendation = { ...ranked, abaCriteria };
   if (parsed.data.selectedHospitalId) {
     const idx = ranked.candidates.findIndex((c) => c.hospitalId === parsed.data.selectedHospitalId);
-    if (idx > 0) {
-      const chosen = ranked.candidates[idx];
+    const chosen = idx > 0 ? ranked.candidates[idx] : undefined;
+    if (chosen) {
       const rest = ranked.candidates.filter((_, i) => i !== idx);
       recommendation = { ...recommendation, candidates: [chosen, ...rest] };
     }
@@ -121,10 +132,60 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     notes: parsed.data.notes,
   };
 
+  // Mass-casualty cohort data for the briefing. When the request carries
+  // a patients[] array (>1 patient), compute per-patient ABA verdicts and
+  // the hospital assignment split so the voice briefing narrates every
+  // patient plus where they're going. Single-patient cases leave these
+  // undefined and hit the legacy briefing path untouched.
+  const patients = normalizeToPatients(parsed.data);
+  let perPatientAba: ReturnType<typeof classifyAbaCriteria>[] | undefined;
+  let cohortAssignments:
+    | ReturnType<typeof allocateCohort>
+    | undefined;
+  if (patients.length > 1) {
+    perPatientAba = patients.map((p) =>
+      classifyAbaCriteria(profileToCaseInput(p, parsed.data)),
+    );
+    // Per-profile rankings: dedupe by hash and rank once per unique profile
+    // so the allocator can cascade patients through their own candidate
+    // lists (matches the /rank handler's behavior).
+    const uniqueHashes = new Set(patients.map(profileHash));
+    const perProfileRanking = new Map<string, RankedCandidate[]>();
+    for (const hash of uniqueHashes) {
+      const profile = patients.find((p) => profileHash(p) === hash)!;
+      const profileCase = profileToCaseInput(profile, parsed.data);
+      const ranked = await engine.rank({
+        ...profileCase,
+        patientLocation: { lat: resolved.lat, lng: resolved.lng },
+        caseId,
+      });
+      perProfileRanking.set(hash, ranked.candidates);
+    }
+    const bedsMap = new Map<string, number | null>(
+      recommendation.candidates.map((c) => [c.hospitalId, null]),
+    );
+    cohortAssignments = allocateCohort({
+      patients,
+      perProfileRanking,
+      hashFor: profileHash,
+      bedsAvailable: bedsMap,
+      isAbaMet: (p: PatientProfile) => {
+        const idx = patients.indexOf(p);
+        return perPatientAba?.[idx]?.met ?? false;
+      },
+    });
+  }
+
   // Generate voice + PDF in parallel.
   const [voiceRes, pdfRes] = await Promise.allSettled([
     (async () => {
-      const script = await generateBriefingScript({ case: caseForOutputs, recommendation });
+      const script = await generateBriefingScript({
+        case: caseForOutputs,
+        recommendation,
+        patients: patients.length > 1 ? patients : undefined,
+        perPatientAba,
+        assignments: cohortAssignments,
+      });
       const mp3 = await synthesizeToMp3({ text: script });
       const put = await putObject({
         bucket: bucket("voice"),

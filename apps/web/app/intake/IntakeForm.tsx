@@ -616,6 +616,7 @@ export function IntakeForm() {
       comorbidities: templateProfile.comorbidities,
       patientLocation: body.patientLocation as Record<string, unknown>,
       patientCount: pcount,
+      patients,
     });
     const apiBase = process.env.NEXT_PUBLIC_TRIAGGENT_API
       ? process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")
@@ -728,6 +729,7 @@ export function IntakeForm() {
             inhalationInjury: caseSnapshot.inhalationInjury,
             comorbidities: caseSnapshot.comorbidities,
             patientCount: caseSnapshot.patientCount,
+            patients: caseSnapshot.patients,
             ensureCaseRow: false,
             selectedHospitalId: hospitalId,
             confirmedTransportMode: transportMode,
@@ -1278,6 +1280,17 @@ interface CaseSnapshot {
   comorbidities: string[];
   patientLocation: Record<string, unknown>;
   patientCount: number;
+  // Full per-patient cohort when patientCount > 1. Undefined for single-
+  // patient cases — downstream consumers fall back to the template fields
+  // above (legacy behavior).
+  patients?: Array<{
+    ageYears: number;
+    tbsaPercent: number;
+    mechanism: string;
+    additionalMechanisms: string[];
+    inhalationInjury: boolean;
+    comorbidities: string[];
+  }>;
 }
 
 function Divider() {
