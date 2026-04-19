@@ -43,6 +43,8 @@ export function supabaseCapabilityRegistry(): CapabilityRegistry {
           hospitalId: r.hospital_id,
           name: r.name,
           location: { lat: r.lat, lng: r.lng },
+          city: r.city ?? undefined,
+          state: r.state ?? undefined,
           capabilities: ((r.capabilities ?? []) as CapabilityTag[]),
           distanceMiles: r.distance_meters / MILES_TO_METERS,
         }));

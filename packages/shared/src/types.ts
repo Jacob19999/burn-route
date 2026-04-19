@@ -50,6 +50,8 @@ export interface RankedCandidate {
   hospitalId: string;
   name: string;
   location: LatLng;
+  city?: string;
+  state?: string;
   capabilityScore: number;
   capacityConfidence: number;
   transportMinutes: number;

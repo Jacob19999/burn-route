@@ -14,6 +14,8 @@ export interface CandidateContext {
   hospitalId: string;
   name: string;
   location: LatLng;
+  city?: string;
+  state?: string;
   capabilities: CapabilityTag[];
   distanceMiles: number;
 }

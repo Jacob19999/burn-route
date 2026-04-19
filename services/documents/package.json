@@ -9,15 +9,17 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "@triaggent/shared": "workspace:*",
-    "@triaggent/voice-agents": "workspace:*",
-    "@triaggent/routing-engine": "workspace:*",
-    "@triaggent/criteria-pack-burn": "workspace:*",
-    "@triaggent/capability-registry": "workspace:*",
-    "@triaggent/transport": "workspace:*",
-    "@react-pdf/renderer": "^4.1.6",
     "@aws-sdk/client-s3": "^3.705.0",
     "@aws-sdk/s3-request-presigner": "^3.705.0",
+    "@react-pdf/renderer": "^4.1.6",
+    "@triaggent/capability-registry": "workspace:*",
+    "@triaggent/criteria-pack-burn": "workspace:*",
+    "@triaggent/routing-engine": "workspace:*",
+    "@triaggent/shared": "workspace:*",
+    "@triaggent/transport": "workspace:*",
+    "@triaggent/voice-agents": "workspace:*",
+    "docxtemplater": "^3.68.5",
+    "pizzip": "^3.2.0",
     "react": "^18.3.1",
     "zod": "^3.24.1"
   },
@@ -25,6 +27,7 @@
     "@types/aws-lambda": "^8.10.146",
     "@types/node": "^22.10.1",
     "@types/react": "^18.3.12",
+    "docx": "^9.6.1",
     "typescript": "^5.6.3"
   }
 }

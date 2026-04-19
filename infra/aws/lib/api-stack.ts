@@ -147,6 +147,29 @@ export class ApiStack extends Stack {
       environment: runtimeEnv,
     });
 
+    // MN Patient Transfer filler — fetches the MHA docx template from S3,
+    // fills placeholders, uploads filled doc, returns presigned URL.
+    const mnTransferFn = new NodejsFunction(this, "MnTransferFn", {
+      entry: `${docsRoot}/mn-transfer.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 1024,
+      timeout: Duration.seconds(30),
+      bundling: {
+        ...bundling,
+        // docxtemplater / pizzip ship CJS; keep them out of the ESM bundle.
+        commandHooks: {
+          beforeBundling: () => [],
+          afterBundling: (_inputDir, outputDir) => [
+            `cp -R ${docsRoot}/../templates ${outputDir}/`,
+          ],
+          beforeInstall: () => [],
+        },
+      },
+      environment: runtimeEnv,
+    });
+
     // Secrets Manager read access for all Triaggent Lambdas. Per Triaggent.md
     // L569: API keys live in Secrets Manager. Env vars remain populated at
     // deploy time so existing code paths work; the IAM policy unblocks runtime
@@ -157,13 +180,13 @@ export class ApiStack extends Stack {
       actions: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
       resources: [secretArn],
     });
-    for (const fn of [healthFn, rankFn, retellWebhookFn, documentsFn, documentsTierCFn, nearestFn, fallbackFn, capacityRefreshFn, capacityGetFn]) {
+    for (const fn of [healthFn, rankFn, retellWebhookFn, documentsFn, documentsTierCFn, mnTransferFn, nearestFn, fallbackFn, capacityRefreshFn, capacityGetFn]) {
       fn.addToRolePolicy(secretsRead);
     }
 
     // S3 + KMS permissions for writing voice MP3 + transfer PDFs to our
     // SSE-KMS buckets provisioned in StorageStack.
-    for (const fn of [documentsFn, documentsTierCFn]) {
+    for (const fn of [documentsFn, documentsTierCFn, mnTransferFn]) {
       fn.addToRolePolicy(new PolicyStatement({
         effect: Effect.ALLOW,
         actions: ["s3:PutObject", "s3:GetObject"],
@@ -240,6 +263,12 @@ export class ApiStack extends Stack {
       path: "/render-documents-tierc",
       methods: [HttpMethod.POST],
       integration: new HttpLambdaIntegration("DocsTierCInt", documentsTierCFn),
+    });
+
+    api.addRoutes({
+      path: "/render-mn-transfer",
+      methods: [HttpMethod.POST],
+      integration: new HttpLambdaIntegration("MnTransferInt", mnTransferFn),
     });
 
     new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });

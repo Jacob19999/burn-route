@@ -107,6 +107,8 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
       hospitalId: c.hospitalId,
       name: c.name,
       location: c.location,
+      city: c.city,
+      state: c.state,
       capabilityScore: packScore,
       capacityConfidence: 0, // wired Hour 9-13
       transportMinutes: minutes,
@@ -188,6 +190,8 @@ async function tierC_locationOnly(args: {
               hospitalId: c.hospitalId,
               name: c.name,
               location: c.location,
+              city: c.city,
+              state: c.state,
               capabilityScore: 0,
               capacityConfidence: 0,
               transportMinutes: Math.round(c.distanceMiles),

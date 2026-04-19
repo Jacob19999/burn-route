@@ -559,6 +559,7 @@ Monorepo (pnpm + Turborepo) so the criteria packs and routing engine are shared 
 - Build Claude prompt that converts ranked recommendation into a voice-ready script
 - Integrate ElevenLabs TTS — generate audio, store in S3 with SSE-KMS
 - Build transfer document generator: Claude structured output → `@react-pdf/renderer` → S3
+- **Minnesota-destination addendum (added 2026-04-18, user-authorized):** when the chosen receiving facility's `state = "MN"`, the user can click **Begin transfer paperwork** on that candidate to launch a modal that collects the burn-relevant subset of the Minnesota Hospital Association Patient Transfer Form fields (patient name/DOB/sex, transferring facility + contact + phone, nurse giving report, primary diagnosis, allergies, code status, vitals at transfer, reason for transfer). Backend `/render-mn-transfer` Lambda fetches the MHA `.docx` template from `s3://triaggent-docs/templates/MN_Patient_transfer_template.docx`, fills it via `docxtemplater` with `{placeholder}` tags, uploads the filled `.docx` to `s3://triaggent-docs/{caseId}/mn_patient_transfer.docx`, inserts a `transfer_documents` row, and returns a presigned download URL. Out-of-state destinations continue to use the existing Claude → React-PDF acceptance packet.
 - Implement **all four degradation tiers** end-to-end (full match, partial match, no clinical params, total pipeline failure with edge-cached static fallback)
 - Verify each tier produces a usable output
 

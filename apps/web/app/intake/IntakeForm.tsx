@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef, type FormEvent } from "react";
 import dynamic from "next/dynamic";
 import { splitZipEntry, type SplitZipOption } from "@triaggent/shared/geocode";
+import { MnTransferModal } from "./MnTransferModal";
 
 const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
   ssr: false,
@@ -15,6 +16,8 @@ interface RankedCandidate {
   hospitalId: string;
   name: string;
   location: { lat: number; lng: number };
+  city?: string;
+  state?: string;
   capabilityScore: number;
   transportMinutes: number;
   transportMode: "ground" | "air";
@@ -91,6 +94,8 @@ export function IntakeForm() {
   const [docs, setDocs] = useState<DocumentsResponse | null>(null);
   const [docsLoading, setDocsLoading] = useState(false);
   const pollStopRef = useRef<{ stop: boolean } | null>(null);
+  const [caseSnapshot, setCaseSnapshot] = useState<CaseSnapshot | null>(null);
+  const [mnModalFor, setMnModalFor] = useState<RankedCandidate | null>(null);
 
   function patientLocationPayload() {
     if (mode === "zip") {
@@ -183,6 +188,7 @@ export function IntakeForm() {
     setResult(null);
     setDocs(null);
     setDocsLoading(false);
+    setMnModalFor(null);
     setLoading(true);
     const body = {
       patientLocation: patientLocationPayload(),
@@ -193,6 +199,13 @@ export function IntakeForm() {
       comorbidities: Array.from(comorbidities),
       patientCount: Math.max(1, Number(patientCount) || 1),
     };
+    setCaseSnapshot({
+      ageYears: body.ageYears,
+      tbsaPercent: body.tbsaPercent,
+      mechanism: body.mechanism,
+      inhalationInjury: body.inhalationInjury,
+      comorbidities: body.comorbidities,
+    });
     const apiBase = process.env.NEXT_PUBLIC_TRIAGGENT_API
       ? process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")
       : "";
@@ -516,9 +529,42 @@ export function IntakeForm() {
         </div>
       )}
 
-      {result && <Results result={result} docs={docs} docsLoading={docsLoading} />}
+      {result && (
+        <Results
+          result={result}
+          docs={docs}
+          docsLoading={docsLoading}
+          onBeginMnTransfer={(c) => setMnModalFor(c)}
+        />
+      )}
+
+      {mnModalFor && caseSnapshot && result && (
+        <MnTransferModal
+          caseCtx={{ caseId: result.caseId, ...caseSnapshot }}
+          hospital={{
+            hospitalId: mnModalFor.hospitalId,
+            name: mnModalFor.name,
+            city: mnModalFor.city,
+            state: mnModalFor.state,
+          }}
+          apiBase={
+            process.env.NEXT_PUBLIC_TRIAGGENT_API
+              ? process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")
+              : ""
+          }
+          onClose={() => setMnModalFor(null)}
+        />
+      )}
     </div>
   );
+}
+
+interface CaseSnapshot {
+  ageYears: number;
+  tbsaPercent: number;
+  mechanism: string;
+  inhalationInjury: boolean;
+  comorbidities: string[];
 }
 
 function SectionHeader({ children }: { children: React.ReactNode }) {
@@ -591,7 +637,7 @@ interface DocumentsResponse {
   pdf?: { presignedUrl?: string; error?: string };
 }
 
-function Results({ result, docs, docsLoading }: { result: RoutingRecommendation; docs: DocumentsResponse | null; docsLoading: boolean }) {
+function Results({ result, docs, docsLoading, onBeginMnTransfer }: { result: RoutingRecommendation; docs: DocumentsResponse | null; docsLoading: boolean; onBeginMnTransfer(c: RankedCandidate): void }) {
   const banner = tierBanner(result.tier);
   return (
     <div id="triaggent-results" className="space-y-3">
@@ -636,8 +682,24 @@ function Results({ result, docs, docsLoading }: { result: RoutingRecommendation;
           </div>
           <div className="mt-1.5 flex flex-wrap gap-2 text-xs">
             <CapacityBadge cand={c} patientCount={result.patientCount ?? 1} />
+            {c.city && c.state && (
+              <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
+                {c.city}, {c.state}
+              </span>
+            )}
           </div>
           <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.reasoning}</p>
+          {c.state?.toUpperCase() === "MN" && (
+            <div className="mt-3 border-t border-slate-100 pt-3">
+              <button
+                type="button"
+                onClick={() => onBeginMnTransfer(c)}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-burn-300 bg-burn-50 px-3 text-xs font-medium text-burn-900 hover:bg-burn-100"
+              >
+                Begin transfer paperwork (MN form) →
+              </button>
+            </div>
+          )}
         </article>
       ))}
     </div>
