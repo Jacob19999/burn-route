@@ -319,6 +319,7 @@ export function IntakeForm() {
     tbsa: string;
     mechanism: (typeof MECHANISMS)[number];
     inhalation: boolean;
+    comorbidities: string[];
   };
   const [additionalPatients, setAdditionalPatients] = useState<AdditionalPatient[]>([]);
   type Mechanism = (typeof MECHANISMS)[number];
@@ -352,6 +353,7 @@ export function IntakeForm() {
         tbsa: "",
         mechanism: "flame",
         inhalation: false,
+        comorbidities: [],
       }));
       return [...prev, ...pad];
     });
@@ -578,9 +580,9 @@ export function IntakeForm() {
       comorbidities: Array.from(comorbidities),
     };
     // Multi-patient cohort: patient 1 = main form fields, patients 2..N =
-    // the inline AdditionalPatientBlock entries. Comorbidities (high-risk
-    // flags) are cohort-wide, so every patient gets the same set — the
-    // physician only entered them once.
+    // the inline AdditionalPatientBlock entries. Each patient carries its
+    // own comorbidities (high-risk flags) — they're clinically patient-
+    // specific (one patient's diabetes doesn't modify another's case).
     const patients = pcount > 1
       ? [
           templateProfile,
@@ -590,7 +592,7 @@ export function IntakeForm() {
             mechanism: p.mechanism,
             additionalMechanisms: [] as Mechanism[],
             inhalationInjury: p.inhalation,
-            comorbidities: Array.from(comorbidities),
+            comorbidities: p.comorbidities,
           })),
         ]
       : undefined;
@@ -1117,9 +1119,11 @@ export function IntakeForm() {
           {/* Section 3 — Comorbidities */}
           <section className="grid gap-3">
             <div className="flex items-center gap-2">
-              <SectionLabel>High-risk flags</SectionLabel>
+              <SectionLabel>
+                {Number(patientCount) > 1 ? "Patient 1 · high-risk flags" : "High-risk flags"}
+              </SectionLabel>
               <span className="text-[11px] font-normal normal-case tracking-normal text-ink-400">
-                {Number(patientCount) > 1 ? "check all that apply · cohort-wide" : "check all that apply"}
+                check all that apply
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -1282,9 +1286,16 @@ function AdditionalPatientBlock({
   onChange,
 }: {
   index: number;
-  patient: { age: string; tbsa: string; mechanism: (typeof MECHANISMS)[number]; inhalation: boolean };
-  onChange: (patch: Partial<{ age: string; tbsa: string; mechanism: (typeof MECHANISMS)[number]; inhalation: boolean }>) => void;
+  patient: { age: string; tbsa: string; mechanism: (typeof MECHANISMS)[number]; inhalation: boolean; comorbidities: string[] };
+  onChange: (patch: Partial<{ age: string; tbsa: string; mechanism: (typeof MECHANISMS)[number]; inhalation: boolean; comorbidities: string[] }>) => void;
 }) {
+  function toggleComorb(value: string) {
+    const has = patient.comorbidities.includes(value);
+    const next = has
+      ? patient.comorbidities.filter((v) => v !== value)
+      : [...patient.comorbidities, value];
+    onChange({ comorbidities: next });
+  }
   return (
     <div className="grid gap-3 rounded-clinical border border-ink-100 bg-canvas-50/60 p-3">
       <div className="flex items-center gap-2">
@@ -1350,6 +1361,37 @@ function AdditionalPatientBlock({
                 <Icon aria-hidden className={`h-4 w-4 shrink-0 ${active ? "text-emergency-600" : "text-ink-400"}`} />
                 <span className="leading-tight">{m}</span>
               </button>
+            );
+          })}
+        </div>
+      </div>
+      <div>
+        <div className="mb-2 text-[12px] font-semibold text-ink-700">
+          High-risk flags
+          <span className="ml-2 text-[11px] font-normal text-ink-400">check all that apply</span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {COMORBIDITIES.map((c) => {
+            const checked = patient.comorbidities.includes(c.value);
+            return (
+              <label
+                key={c.value}
+                className={`flex min-h-[40px] cursor-pointer items-center gap-2 rounded-clinical border px-3 py-1.5 transition ${
+                  checked
+                    ? "border-emergency-300 bg-emergency-50 text-ink-900"
+                    : "border-ink-100 bg-white text-ink-700 hover:border-ink-200 hover:bg-canvas-50"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleComorb(c.value)}
+                  className="h-4 w-4 shrink-0 rounded border-ink-300 accent-emergency-600"
+                />
+                <span className="min-w-0 flex-1 break-words text-[12px] font-medium leading-tight">
+                  {c.label}
+                </span>
+              </label>
             );
           })}
         </div>
