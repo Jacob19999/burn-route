@@ -39,6 +39,22 @@ export type Mechanism = z.infer<typeof MechanismSchema>;
 // Base object is exported separately so downstream handlers (e.g. /render-documents)
 // can `.extend()` with their own fields — `.extend()` only exists on ZodObject,
 // not on the ZodEffects produced by superRefine/transform below.
+// Per-patient clinical profile. Mass-casualty incidents have heterogeneous
+// patients (one 40% flame+inhalation, one 5% scald) that need distinct
+// hospital assignments. When `patients` is present on CaseInput it is the
+// source of truth; when absent, the cohort template fields are replicated
+// ×patientCount (preserves legacy single-profile behavior).
+export const PatientProfileSchema = z.object({
+  ageYears: z.number().int().nonnegative(),
+  weightKg: z.number().positive().optional(),
+  tbsaPercent: z.number().min(0).max(100),
+  mechanism: MechanismSchema,
+  additionalMechanisms: z.array(MechanismSchema).max(6).default([]),
+  inhalationInjury: z.boolean().default(false),
+  comorbidities: z.array(z.string()).default([]),
+});
+export type PatientProfile = z.infer<typeof PatientProfileSchema>;
+
 export const CaseInputBaseSchema = z.object({
   patientLocation: LocationInputSchema,
   ageYears: z.number().int().nonnegative(),
@@ -56,6 +72,11 @@ export const CaseInputBaseSchema = z.object({
   // Mass-casualty support: how many patients need placement under this
   // clinical profile. Default 1 for the common case.
   patientCount: z.number().int().positive().max(50).default(1),
+  // Optional per-patient profiles. When present, each entry represents one
+  // distinct patient's clinical picture; the top-level age/tbsa/mechanism/
+  // etc. fields act as a fallback template for any patients beyond
+  // patients.length (rare — UI pads to patientCount).
+  patients: z.array(PatientProfileSchema).max(50).optional(),
 });
 
 // Applies the multi-mechanism validation + inhalation auto-sync transform

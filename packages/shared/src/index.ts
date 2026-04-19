@@ -1,5 +1,12 @@
 export * from "./types.js";
 export {
+  normalizeToPatients,
+  profileHash,
+  profileToCaseInput,
+  allocateCohort,
+} from "./cohort.js";
+export type { PatientAssignment, AllocateCohortArgs } from "./cohort.js";
+export {
   buildPrenotifScript,
   PRENOTIF_SCRIPT_VERSION,
   type PrenotifCaseFields,

@@ -93,6 +93,26 @@ interface AbaCriteriaVerdict {
   reason: string;
 }
 
+interface PatientProfileView {
+  ageYears: number;
+  tbsaPercent: number;
+  mechanism: string;
+  additionalMechanisms?: string[];
+  inhalationInjury?: boolean;
+  comorbidities?: string[];
+}
+
+interface PatientAssignmentView {
+  patientIndex: number;
+  profile: PatientProfileView;
+  abaMet?: boolean;
+  hospitalId: string | null;
+  hospitalName: string | null;
+  rank: number | null;
+  assigned: boolean;
+  reason: string;
+}
+
 interface RoutingRecommendation {
   tier: string;
   candidates: RankedCandidate[];
@@ -100,8 +120,16 @@ interface RoutingRecommendation {
   caseId: string;
   patientLocation?: { lat: number; lng: number; source?: string };
   patientCount?: number;
-  cohortSummary?: { patientCount: number; cohortFitsTop1: boolean; top3CombinedBeds: number };
+  cohortSummary?: {
+    patientCount: number;
+    cohortFitsTop1: boolean;
+    top3CombinedBeds: number;
+    allAssigned?: boolean;
+    distinctHospitals?: number;
+  };
   abaCriteria?: AbaCriteriaVerdict;
+  patients?: PatientProfileView[];
+  assignments?: PatientAssignmentView[];
 }
 
 const MECHANISMS = ["flame", "scald", "chemical", "electrical", "contact", "inhalation", "other"] as const;
@@ -280,6 +308,14 @@ export function IntakeForm() {
   const [patientCount, setPatientCount] = useState("1");
   const [age, setAge] = useState("");
   const [tbsa, setTbsa] = useState("");
+  // Mass-casualty per-patient overrides. Key = patient index (0..N-1). When
+  // an index has an entry, that patient uses the override fields; otherwise
+  // it inherits the cohort template (age/tbsa/mechanism/etc. above). The
+  // object stays empty for the common single-profile case so submit falls
+  // back to the legacy no-`patients`-field payload.
+  const [perPatientOverrides, setPerPatientOverrides] = useState<
+    Record<number, { ageYears?: number; tbsaPercent?: number; mechanism?: string; inhalationInjury?: boolean }>
+  >({});
   type Mechanism = (typeof MECHANISMS)[number];
   const [mechanism, setMechanism] = useState<Mechanism>("flame");
   // Ordered list (selection order) of extra mechanisms. Never contains
@@ -505,7 +541,31 @@ export function IntakeForm() {
     setConfirmedTransportMode(null);
     setTransferred(false);
     setConfirmError(null);
-    const body = {
+    const pcount = Math.max(1, Number(patientCount) || 1);
+    const overrideKeys = Object.keys(perPatientOverrides).map(Number).filter((i) => i < pcount);
+    const hasOverrides = pcount > 1 && overrideKeys.length > 0;
+    const templateProfile = {
+      ageYears: Number(age),
+      tbsaPercent: Number(tbsa),
+      mechanism,
+      additionalMechanisms,
+      inhalationInjury: inhalation || inhalationInMechanisms,
+      comorbidities: Array.from(comorbidities),
+    };
+    const patients = hasOverrides
+      ? Array.from({ length: pcount }, (_, i) => {
+          const o = perPatientOverrides[i];
+          if (!o) return templateProfile;
+          return {
+            ...templateProfile,
+            ageYears: o.ageYears ?? templateProfile.ageYears,
+            tbsaPercent: o.tbsaPercent ?? templateProfile.tbsaPercent,
+            mechanism: (o.mechanism as typeof mechanism) ?? templateProfile.mechanism,
+            inhalationInjury: o.inhalationInjury ?? templateProfile.inhalationInjury,
+          };
+        })
+      : undefined;
+    const body: Record<string, unknown> = {
       patientLocation: patientLocationPayload(),
       ageYears: Number(age),
       tbsaPercent: Number(tbsa),
@@ -513,17 +573,18 @@ export function IntakeForm() {
       additionalMechanisms,
       inhalationInjury: inhalation || inhalationInMechanisms,
       comorbidities: Array.from(comorbidities),
-      patientCount: Math.max(1, Number(patientCount) || 1),
+      patientCount: pcount,
     };
+    if (patients) body.patients = patients;
     setCaseSnapshot({
-      ageYears: body.ageYears,
-      tbsaPercent: body.tbsaPercent,
-      mechanism: body.mechanism,
-      additionalMechanisms: body.additionalMechanisms,
-      inhalationInjury: body.inhalationInjury,
-      comorbidities: body.comorbidities,
+      ageYears: templateProfile.ageYears,
+      tbsaPercent: templateProfile.tbsaPercent,
+      mechanism: templateProfile.mechanism,
+      additionalMechanisms: templateProfile.additionalMechanisms,
+      inhalationInjury: templateProfile.inhalationInjury,
+      comorbidities: templateProfile.comorbidities,
       patientLocation: body.patientLocation as Record<string, unknown>,
-      patientCount: body.patientCount,
+      patientCount: pcount,
     });
     const apiBase = process.env.NEXT_PUBLIC_TRIAGGENT_API
       ? process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "")
@@ -1011,6 +1072,20 @@ export function IntakeForm() {
               <span className="font-semibold text-ink-900">Inhalation injury</span>
               <span className="text-[12px] text-ink-500">suspected or confirmed</span>
             </label>
+
+            {Number(patientCount) > 1 && (
+              <PerPatientEditor
+                patientCount={Math.min(50, Math.max(2, Number(patientCount) || 2))}
+                template={{
+                  ageYears: Number(age) || 0,
+                  tbsaPercent: Number(tbsa) || 0,
+                  mechanism,
+                  inhalationInjury: inhalation || inhalationInMechanisms,
+                }}
+                overrides={perPatientOverrides}
+                onChange={setPerPatientOverrides}
+              />
+            )}
           </section>
 
           <Divider />
@@ -1169,6 +1244,276 @@ interface CaseSnapshot {
 
 function Divider() {
   return <div aria-hidden className="h-px w-full bg-ink-100" />;
+}
+
+// Mass-casualty per-patient editor. Rendered only when patientCount > 1.
+// Each row defaults to the cohort template (age/TBSA/mechanism/inhalation
+// above); the user clicks "Customize" to expose per-patient inputs. Empty
+// rows submit with the template values, so an untouched cohort of N
+// produces identical behavior to the legacy single-profile path.
+interface PerPatientEditorProps {
+  patientCount: number;
+  template: {
+    ageYears: number;
+    tbsaPercent: number;
+    mechanism: string;
+    inhalationInjury: boolean;
+  };
+  overrides: Record<number, { ageYears?: number; tbsaPercent?: number; mechanism?: string; inhalationInjury?: boolean }>;
+  onChange: (
+    updater: (prev: Record<number, { ageYears?: number; tbsaPercent?: number; mechanism?: string; inhalationInjury?: boolean }>) =>
+      Record<number, { ageYears?: number; tbsaPercent?: number; mechanism?: string; inhalationInjury?: boolean }>,
+  ) => void;
+}
+
+function PerPatientEditor({ patientCount, template, overrides, onChange }: PerPatientEditorProps) {
+  function setField(
+    i: number,
+    field: "ageYears" | "tbsaPercent" | "mechanism" | "inhalationInjury",
+    value: number | string | boolean | undefined,
+  ) {
+    onChange((prev) => {
+      const next = { ...prev };
+      const entry = { ...(next[i] ?? {}) };
+      if (value === undefined || value === "") {
+        delete (entry as Record<string, unknown>)[field];
+      } else {
+        (entry as Record<string, unknown>)[field] = value;
+      }
+      if (Object.keys(entry).length === 0) {
+        delete next[i];
+      } else {
+        next[i] = entry;
+      }
+      return next;
+    });
+  }
+
+  function removeOverride(i: number) {
+    onChange((prev) => {
+      const next = { ...prev };
+      delete next[i];
+      return next;
+    });
+  }
+
+  function customize(i: number) {
+    onChange((prev) => {
+      if (prev[i]) return prev;
+      // Seed with template so the row shows non-empty inputs. The inputs
+      // mirror the cohort defaults; editing any field updates the override.
+      return {
+        ...prev,
+        [i]: {
+          ageYears: template.ageYears,
+          tbsaPercent: template.tbsaPercent,
+          mechanism: template.mechanism,
+          inhalationInjury: template.inhalationInjury,
+        },
+      };
+    });
+  }
+
+  return (
+    <div className="grid gap-2 rounded-clinical border border-ink-100 bg-canvas-50/60 p-3">
+      <div className="flex items-baseline justify-between">
+        <div className="text-[12px] font-semibold uppercase tracking-eyebrow text-ink-500">
+          Patient profiles
+        </div>
+        <span className="text-[11px] text-ink-400">
+          each patient uses cohort defaults unless customized
+        </span>
+      </div>
+      <div className="grid gap-2">
+        {Array.from({ length: patientCount }, (_, i) => i).map((i) => {
+          const o = overrides[i];
+          const active = Boolean(o);
+          const eff = {
+            ageYears: o?.ageYears ?? template.ageYears,
+            tbsaPercent: o?.tbsaPercent ?? template.tbsaPercent,
+            mechanism: (o?.mechanism ?? template.mechanism) as string,
+            inhalationInjury: o?.inhalationInjury ?? template.inhalationInjury,
+          };
+          return (
+            <div
+              key={i}
+              className={`rounded-lg border px-3 py-2 text-[13px] transition ${
+                active ? "border-emergency-200 bg-emergency-50/40" : "border-ink-100 bg-white"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink-900 text-[11px] font-bold text-white">
+                    {i + 1}
+                  </span>
+                  <span className="font-semibold text-ink-800">Patient {i + 1}</span>
+                  {!active && (
+                    <span className="text-[11px] text-ink-400">
+                      · {eff.ageYears}yo · {eff.tbsaPercent}% · {eff.mechanism}
+                      {eff.inhalationInjury ? " · inh" : ""}
+                    </span>
+                  )}
+                </div>
+                {active ? (
+                  <button
+                    type="button"
+                    onClick={() => removeOverride(i)}
+                    className="rounded-md border border-ink-200 bg-white px-2 py-1 text-[11px] font-semibold text-ink-600 hover:border-ink-300"
+                  >
+                    Reset to cohort
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => customize(i)}
+                    className="rounded-md border border-emergency-200 bg-white px-2 py-1 text-[11px] font-semibold text-emergency-700 hover:border-emergency-400"
+                  >
+                    Customize
+                  </button>
+                )}
+              </div>
+              {active && (
+                <div className="mt-2 grid gap-2 sm:grid-cols-4">
+                  <label className="flex flex-col gap-1 text-[11px] text-ink-500">
+                    Age (yrs)
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      inputMode="numeric"
+                      value={eff.ageYears}
+                      onChange={(e) => setField(i, "ageYears", Number(e.target.value))}
+                      className="input py-1.5 text-[13px]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[11px] text-ink-500">
+                    TBSA (%)
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      inputMode="decimal"
+                      value={eff.tbsaPercent}
+                      onChange={(e) => setField(i, "tbsaPercent", Number(e.target.value))}
+                      className="input py-1.5 text-[13px]"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-[11px] text-ink-500">
+                    Mechanism
+                    <select
+                      value={eff.mechanism}
+                      onChange={(e) => setField(i, "mechanism", e.target.value)}
+                      className="input py-1.5 text-[13px] capitalize"
+                    >
+                      {MECHANISMS.map((m) => (
+                        <option key={m} value={m} className="capitalize">
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-end gap-2 text-[12px] text-ink-700">
+                    <input
+                      type="checkbox"
+                      checked={eff.inhalationInjury}
+                      onChange={(e) => setField(i, "inhalationInjury", e.target.checked)}
+                      className="h-4 w-4 rounded border-ink-300 accent-emergency-600"
+                    />
+                    Inhalation
+                  </label>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// Per-patient assignment strip. Rendered below the primary recommendation
+// whenever the server returns assignments for a cohort. Each row maps a
+// patient → hospital + rank, with the clinical headline so the dispatcher
+// can confirm the right patient is going to the right center.
+function CohortAssignments({
+  assignments,
+  allAssigned,
+  distinctHospitals,
+}: {
+  assignments: PatientAssignmentView[];
+  allAssigned?: boolean;
+  distinctHospitals?: number;
+}) {
+  return (
+    <Card padding="md">
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <div>
+          <SectionLabel>Cohort assignments</SectionLabel>
+          <div className="mt-0.5 text-[12px] text-ink-500">
+            {assignments.length} patient{assignments.length === 1 ? "" : "s"}
+            {typeof distinctHospitals === "number"
+              ? ` · split across ${distinctHospitals} hospital${distinctHospitals === 1 ? "" : "s"}`
+              : ""}
+            {allAssigned === false ? " · capacity short — surge call required" : ""}
+          </div>
+        </div>
+        {allAssigned === false && (
+          <Badge tone="stop" size="sm">
+            Surge
+          </Badge>
+        )}
+      </div>
+      <div className="grid gap-2">
+        {assignments.map((a) => {
+          const mechSuffix = a.profile.additionalMechanisms && a.profile.additionalMechanisms.length > 0
+            ? ` +${a.profile.additionalMechanisms.length}`
+            : "";
+          const inhSuffix = a.profile.inhalationInjury ? " · inh" : "";
+          return (
+            <div
+              key={a.patientIndex}
+              className={`flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 text-[13px] transition ${
+                a.assigned
+                  ? "border-ink-100 bg-white"
+                  : "border-stop-200 bg-stop-50/60"
+              }`}
+            >
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-ink-900 text-[11px] font-bold text-white">
+                {a.patientIndex + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-ink-900">
+                  {a.hospitalName ?? "— no candidate —"}
+                  {a.rank && a.rank > 1 && (
+                    <span className="ml-2 text-[11px] font-medium text-ink-500">
+                      rank #{a.rank}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[12px] text-ink-500">
+                  {a.profile.ageYears}yo · {a.profile.tbsaPercent}% · {a.profile.mechanism}
+                  {mechSuffix}
+                  {inhSuffix}
+                  {a.abaMet ? " · meets ABA" : ""}
+                </div>
+                {!a.assigned && (
+                  <div className="mt-1 text-[11px] text-stop-700">{a.reason}</div>
+                )}
+              </div>
+              {a.assigned ? (
+                <Badge tone={a.rank === 1 ? "go" : "info"} size="sm">
+                  {a.rank === 1 ? "Top pick" : `#${a.rank}`}
+                </Badge>
+              ) : (
+                <Badge tone="stop" size="sm">Unassigned</Badge>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
+  );
 }
 
 // Crosshair / "locate me" glyph. Local to this file because it's only used
@@ -1567,6 +1912,14 @@ function Results({
           confirmBusy={confirmBusy}
           onConfirm={onConfirm}
           onBeginMnTransfer={onBeginMnTransfer}
+        />
+      )}
+
+      {result.assignments && result.assignments.length > 1 && (
+        <CohortAssignments
+          assignments={result.assignments}
+          allAssigned={result.cohortSummary?.allAssigned}
+          distinctHospitals={result.cohortSummary?.distinctHospitals}
         />
       )}
 

@@ -1,6 +1,18 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { CaseInputSchema, supabaseService, resolveLocation, splitZipEntry } from "@triaggent/shared";
+import {
+  CaseInputSchema,
+  supabaseService,
+  resolveLocation,
+  splitZipEntry,
+  normalizeToPatients,
+  profileHash,
+  profileToCaseInput,
+  allocateCohort,
+  type PatientProfile,
+  type RankedCandidate,
+  type RoutingRecommendation,
+} from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack, classifyAbaCriteria } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
@@ -47,21 +59,73 @@ export async function POST(req: Request) {
   if (!resolved) {
     return NextResponse.json({ error: "could not resolve patient location", input: parsed.data.patientLocation }, { status: 422 });
   }
+  const caseId = randomUUID();
   try {
-    const ranked = await engine.rank({
-      ...parsed.data,
-      patientLocation: { lat: resolved.lat, lng: resolved.lng },
-      caseId: randomUUID(),
+    // Normalize cohort → PatientProfile[]. Legacy single-profile path collapses
+    // to N identical copies, uniqueHashes = 1, engine.rank runs exactly once.
+    const patients = normalizeToPatients(parsed.data);
+    const uniqueHashes = new Set(patients.map(profileHash));
+
+    const perProfileRanking = new Map<string, RankedCandidate[]>();
+    let primaryRecommendation: RoutingRecommendation | null = null;
+    let primaryHash: string | null = null;
+    for (const hash of uniqueHashes) {
+      const profile = patients.find((p) => profileHash(p) === hash)!;
+      const profileCase = profileToCaseInput(profile, parsed.data);
+      const ranked = await engine.rank({
+        ...profileCase,
+        patientLocation: { lat: resolved.lat, lng: resolved.lng },
+        caseId,
+      });
+      perProfileRanking.set(hash, ranked.candidates);
+      if (!primaryRecommendation) {
+        primaryRecommendation = ranked;
+        primaryHash = hash;
+      }
+    }
+    // Headline recommendation = highest-acuity patient's ranking.
+    const acuityPriority = [...patients].sort((a, b) => {
+      const abaA = classifyAbaCriteria(profileToCaseInput(a, parsed.data)).met ? 1 : 0;
+      const abaB = classifyAbaCriteria(profileToCaseInput(b, parsed.data)).met ? 1 : 0;
+      if (abaA !== abaB) return abaB - abaA;
+      return b.tbsaPercent - a.tbsaPercent;
     });
-    // Attach ABA-criteria verdict so the UI, voice briefing, and transfer
-    // PDF can distinguish mandated transfers from courtesy rankings.
+    const headlineHash = acuityPriority[0] ? profileHash(acuityPriority[0]) : primaryHash;
+    if (headlineHash && headlineHash !== primaryHash) {
+      const headlineRanking = perProfileRanking.get(headlineHash);
+      if (headlineRanking && primaryRecommendation) {
+        primaryRecommendation = { ...primaryRecommendation, candidates: headlineRanking };
+      }
+    }
+
     const recommendation = {
-      ...ranked,
+      ...(primaryRecommendation ?? {
+        tier: "D" as const,
+        candidates: [] as RankedCandidate[],
+        generatedAt: new Date().toISOString(),
+        caseId,
+      }),
       abaCriteria: classifyAbaCriteria(parsed.data),
     };
 
+    // Union all candidates across profiles, dedup by hospitalId (keep
+    // highest-scoring copy). Drives the global ranked-list UI; per-patient
+    // assignments get their own strip.
+    const unionMap = new Map<string, RankedCandidate>();
+    for (const list of perProfileRanking.values()) {
+      for (const c of list) {
+        const existing = unionMap.get(c.hospitalId);
+        if (!existing || c.capabilityScore > existing.capabilityScore) {
+          unionMap.set(c.hospitalId, c);
+        }
+      }
+    }
+    const unionCandidates = Array.from(unionMap.values()).sort(
+      (a, b) => b.capabilityScore * 100 - b.transportMinutes - (a.capabilityScore * 100 - a.transportMinutes),
+    );
+
     // Enrich with fresh capacity_signals + bed-sufficiency for the cohort size.
-    const ids = recommendation.candidates.map((c) => c.hospitalId);
+    const ids = unionCandidates.map((c) => c.hospitalId);
     const patientCount = parsed.data.patientCount;
     type CapSource = "cache" | "tinyfish" | "retell" | "manual" | "stale";
     let caps = new Map<
@@ -85,7 +149,7 @@ export async function POST(req: Request) {
         });
       }
     }
-    const enriched = recommendation.candidates.map((c) => {
+    const enriched = unionCandidates.map((c) => {
       const hit = caps.get(c.hospitalId);
       const beds = hit?.bedsAvailable ?? null;
       const bedsSufficient = beds == null ? null : beds >= patientCount;
@@ -96,14 +160,35 @@ export async function POST(req: Request) {
         bedsAvailable: beds,
         bedsSufficient,
         callToConfirm: !hit || bedsSufficient === false,
-        // Spec §3.3 "Capacity source" — "State dashboard API", "TinyFish
-        // scrape", "Retell call-back", "Cache" etc. Surfaced raw here; the
-        // UI maps to a human label.
         capacitySource: hit?.source ?? "unknown",
       };
     });
+
+    // Per-patient allocation.
+    const bedsMap = new Map<string, number | null>(
+      enriched.map((c) => [c.hospitalId, c.bedsAvailable]),
+    );
+    const abaByProfile = new Map<string, boolean>();
+    for (const p of patients) {
+      const h = profileHash(p);
+      if (!abaByProfile.has(h)) {
+        abaByProfile.set(h, classifyAbaCriteria(profileToCaseInput(p, parsed.data)).met);
+      }
+    }
+    const assignments = allocateCohort({
+      patients,
+      perProfileRanking,
+      hashFor: profileHash,
+      bedsAvailable: bedsMap,
+      isAbaMet: (p: PatientProfile) => abaByProfile.get(profileHash(p)) ?? false,
+    });
+
     const top3Beds = enriched.slice(0, 3).reduce((sum, c) => sum + (c.bedsAvailable ?? 0), 0);
     const cohortFitsTop1 = enriched[0]?.bedsSufficient === true;
+    const allAssigned = assignments.every((a) => a.assigned);
+    const distinctHospitals = new Set(
+      assignments.filter((a) => a.hospitalId).map((a) => a.hospitalId!),
+    ).size;
     // Physician identity: Clerk userId when provisioned (MD L568); null in demo mode.
     let physicianId: string | null = null;
     if (process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
@@ -117,12 +202,15 @@ export async function POST(req: Request) {
     // Persist case row + audit_log entry per MD L226 + Vanta posture (every
     // recommendation served). Fire-and-forget so DB hiccups don't block the
     // emergency response.
-    const caseId = recommendation.caseId;
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
     const userAgent = req.headers.get("user-agent") ?? null;
+    const isCohort = patients.length > 1;
     (async () => {
       const db = supabaseService();
-      const { error: caseErr } = await db.from("cases").upsert({
+      // patients_json is set only on cohort rows — single-patient upserts
+      // never touch the column, so this path survives even if migration
+      // 0018 hasn't been applied yet.
+      const row: Record<string, unknown> = {
         id: caseId,
         created_by: physicianId,
         age_years: parsed.data.ageYears,
@@ -137,7 +225,9 @@ export async function POST(req: Request) {
         degradation_tier: recommendation.tier,
         recommended_hospital_id: recommendation.candidates[0]?.hospitalId ?? null,
         status: "routed",
-      });
+      };
+      if (isCohort) row.patients_json = { patients, assignments };
+      const { error: caseErr } = await db.from("cases").upsert(row);
       if (caseErr) {
         // Without this log, a failed upsert here causes /api/cases/[id]/confirm
         // to later 404 with no indication of why the row is missing.
@@ -166,7 +256,15 @@ export async function POST(req: Request) {
       candidates: enriched,
       patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source },
       patientCount,
-      cohortSummary: { patientCount, cohortFitsTop1, top3CombinedBeds: top3Beds },
+      cohortSummary: {
+        patientCount,
+        cohortFitsTop1,
+        top3CombinedBeds: top3Beds,
+        allAssigned,
+        distinctHospitals,
+      },
+      patients,
+      assignments,
       physicianId,
     });
   } catch (err) {

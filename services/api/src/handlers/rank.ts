@@ -1,6 +1,18 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { randomUUID } from "node:crypto";
-import { CaseInputSchema, supabaseService, resolveLocation, splitZipEntry } from "@triaggent/shared";
+import {
+  CaseInputSchema,
+  supabaseService,
+  resolveLocation,
+  splitZipEntry,
+  normalizeToPatients,
+  profileHash,
+  profileToCaseInput,
+  allocateCohort,
+  type PatientProfile,
+  type RankedCandidate,
+  type RoutingRecommendation,
+} from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack, classifyAbaCriteria } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry, edgeCacheProvider } from "@triaggent/capability-registry";
@@ -84,23 +96,80 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     age: parsed.data.ageYears,
   });
   try {
-    const ranked = await engine.rank({
-      ...parsed.data,
-      patientLocation: { lat: resolved.lat, lng: resolved.lng },
-      caseId,
+    // Normalize the cohort into a flat PatientProfile[] of length patientCount.
+    // Legacy single-profile cases collapse to N copies of one template, so
+    // the dedup loop below runs engine.rank exactly once and the cost is
+    // identical to the pre-cohort path.
+    const patients = normalizeToPatients(parsed.data);
+    const uniqueHashes = new Set(patients.map(profileHash));
+
+    // Rank once per unique profile, keyed by profile hash. Heterogeneous
+    // cohorts (e.g. one critical + one minor) produce distinct candidate
+    // lists per profile — the UI picks the right list per patient.
+    const perProfileRanking = new Map<string, RankedCandidate[]>();
+    let primaryRecommendation: RoutingRecommendation | null = null;
+    let primaryHash: string | null = null;
+    for (const hash of uniqueHashes) {
+      const profile = patients.find((p) => profileHash(p) === hash)!;
+      const profileCase = profileToCaseInput(profile, parsed.data);
+      const ranked = await engine.rank({
+        ...profileCase,
+        patientLocation: { lat: resolved.lat, lng: resolved.lng },
+        caseId,
+      });
+      perProfileRanking.set(hash, ranked.candidates);
+      if (!primaryRecommendation) {
+        primaryRecommendation = ranked;
+        primaryHash = hash;
+      }
+    }
+    // Pick the "headline" recommendation — the one whose profile carries the
+    // highest clinical acuity. We priority-sort patients the same way the
+    // allocator does; the top patient's ranking drives the primary card UI.
+    const acuityPriority = [...patients].sort((a, b) => {
+      const abaA = classifyAbaCriteria(profileToCaseInput(a, parsed.data)).met ? 1 : 0;
+      const abaB = classifyAbaCriteria(profileToCaseInput(b, parsed.data)).met ? 1 : 0;
+      if (abaA !== abaB) return abaB - abaA;
+      return b.tbsaPercent - a.tbsaPercent;
     });
-    // Attach ABA-criteria verdict so downstream surfaces (UI, voice
-    // briefing, transfer PDF) can distinguish mandated transfers from
-    // courtesy rankings on sub-threshold cases.
+    const headlineHash = acuityPriority[0] ? profileHash(acuityPriority[0]) : primaryHash;
+    if (headlineHash && headlineHash !== primaryHash) {
+      const headlineRanking = perProfileRanking.get(headlineHash);
+      if (headlineRanking && primaryRecommendation) {
+        primaryRecommendation = { ...primaryRecommendation, candidates: headlineRanking };
+      }
+    }
+
     const recommendation = {
-      ...ranked,
+      ...(primaryRecommendation ?? {
+        tier: "D" as const,
+        candidates: [] as RankedCandidate[],
+        generatedAt: new Date().toISOString(),
+        caseId,
+      }),
       abaCriteria: classifyAbaCriteria(parsed.data),
     };
 
+    // Union all candidates across every profile, dedup by hospitalId,
+    // keep the highest-scoring copy. This is what the UI renders as the
+    // global ranked list; per-patient assignments are surfaced separately.
+    const unionMap = new Map<string, RankedCandidate>();
+    for (const list of perProfileRanking.values()) {
+      for (const c of list) {
+        const existing = unionMap.get(c.hospitalId);
+        if (!existing || c.capabilityScore > existing.capabilityScore) {
+          unionMap.set(c.hospitalId, c);
+        }
+      }
+    }
+    const unionCandidates = Array.from(unionMap.values()).sort(
+      (a, b) => b.capabilityScore * 100 - b.transportMinutes - (a.capabilityScore * 100 - a.transportMinutes),
+    );
+
     // Enrich with capacity-cache hits + bed-sufficiency for the cohort size.
     const patientCount = parsed.data.patientCount;
-    const caps = await lookupCapacitySignals(recommendation.candidates.map((c) => c.hospitalId));
-    const enriched = recommendation.candidates.map((c) => {
+    const caps = await lookupCapacitySignals(unionCandidates.map((c) => c.hospitalId));
+    const enriched = unionCandidates.map((c) => {
       const hit = caps.get(c.hospitalId);
       const beds = hit?.bedsAvailable ?? null;
       // bedsSufficient: true  → known and ≥ patientCount
@@ -117,28 +186,79 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
         callToConfirm: !hit || bedsSufficient === false,
       };
     });
-    // Cohort-level summary: can the top center take everyone? If not, how
-    // many beds do the top 3 have combined?
+
+    // Per-patient allocation. Greedy: priority-sort patients (ABA > TBSA >
+    // age extreme) and walk each patient's personal ranked list, assigning
+    // the highest-ranked hospital with beds remaining.
+    const bedsMap = new Map<string, number | null>(
+      enriched.map((c) => [c.hospitalId, c.bedsAvailable]),
+    );
+    const abaByProfile = new Map<string, boolean>();
+    for (const p of patients) {
+      const h = profileHash(p);
+      if (!abaByProfile.has(h)) {
+        abaByProfile.set(h, classifyAbaCriteria(profileToCaseInput(p, parsed.data)).met);
+      }
+    }
+    const assignments = allocateCohort({
+      patients,
+      perProfileRanking,
+      hashFor: profileHash,
+      bedsAvailable: bedsMap,
+      isAbaMet: (p: PatientProfile) => abaByProfile.get(profileHash(p)) ?? false,
+    });
+
+    // Cohort summary: does the top center fit everyone, and were all
+    // patients successfully assigned a hospital with beds remaining?
     const top3Beds = enriched.slice(0, 3).reduce((sum, c) => sum + (c.bedsAvailable ?? 0), 0);
     const cohortFitsTop1 = enriched[0]?.bedsSufficient === true;
+    const allAssigned = assignments.every((a) => a.assigned);
+    const distinctHospitals = new Set(
+      assignments.filter((a) => a.hospitalId).map((a) => a.hospitalId!),
+    ).size;
 
     // Persist case row + audit_log before responding. Two single-row inserts;
     // in practice this adds <100ms and guarantees the audit trail even if
     // Lambda freezes the container on response. A Supabase hiccup is
     // caught and logged, never raised to the caller.
     try {
-      await persistCase({ caseId, input: parsed.data, resolved, recommendation, ip, userAgent });
+      await persistCase({
+        caseId,
+        input: parsed.data,
+        resolved,
+        recommendation,
+        ip,
+        userAgent,
+        patients,
+        assignments,
+      });
     } catch (e) {
       logger.warn("persist_case_failed", { err: String(e) });
     }
 
-    logger.info("rank_response", { tier: recommendation.tier, candidates: enriched.length, patientCount, cohortFitsTop1 });
+    logger.info("rank_response", {
+      tier: recommendation.tier,
+      candidates: enriched.length,
+      patientCount,
+      cohortFitsTop1,
+      uniqueProfiles: uniqueHashes.size,
+      distinctHospitals,
+      allAssigned,
+    });
     return ok({
       ...recommendation,
       candidates: enriched,
       patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source },
       patientCount,
-      cohortSummary: { patientCount, cohortFitsTop1, top3CombinedBeds: top3Beds },
+      cohortSummary: {
+        patientCount,
+        cohortFitsTop1,
+        top3CombinedBeds: top3Beds,
+        allAssigned,
+        distinctHospitals,
+      },
+      patients,
+      assignments,
     });
   } catch (err) {
     // Tier D: pipeline failure — serve edge-cached static list.
@@ -148,7 +268,16 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     // independent of which candidate registry served the list.
     const rec = { ...fallback, abaCriteria: classifyAbaCriteria(parsed.data) };
     try {
-      await persistCase({ caseId, input: parsed.data, resolved, recommendation: rec, ip, userAgent });
+      await persistCase({
+        caseId,
+        input: parsed.data,
+        resolved,
+        recommendation: rec,
+        ip,
+        userAgent,
+        patients: normalizeToPatients(parsed.data),
+        assignments: [],
+      });
     } catch (e) {
       logger.warn("persist_case_failed_tierD", { err: String(e) });
     }
@@ -163,10 +292,16 @@ async function persistCase(args: {
   recommendation: import("@triaggent/shared").RoutingRecommendation;
   ip?: string;
   userAgent?: string;
+  patients?: import("@triaggent/shared").PatientProfile[];
+  assignments?: import("@triaggent/shared").PatientAssignment[];
 }): Promise<void> {
   const topId = args.recommendation.candidates[0]?.hospitalId ?? null;
+  const isCohort = (args.patients?.length ?? 0) > 1;
   const db = supabaseService();
-  await db.from("cases").upsert({
+  // patients_json is only set for heterogeneous cohorts. Legacy single-
+  // patient upserts don't reference the column at all, so the request
+  // survives even if migration 0018 hasn't landed yet.
+  const row: Record<string, unknown> = {
     id: args.caseId,
     age_years: args.input.ageYears,
     weight_kg: args.input.weightKg ?? null,
@@ -180,7 +315,11 @@ async function persistCase(args: {
     degradation_tier: args.recommendation.tier,
     recommended_hospital_id: topId,
     status: "routed",
-  });
+  };
+  if (isCohort) {
+    row.patients_json = { patients: args.patients, assignments: args.assignments ?? [] };
+  }
+  await db.from("cases").upsert(row);
   // Append an audit_log row so the Vanta "every recommendation served" claim
   // maps to an actual database row, not just CloudWatch.
   await db.from("audit_log").insert({
