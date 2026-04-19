@@ -37,9 +37,7 @@ export interface AirLegEstimate {
 
 export function airTime(from: LatLng, to: LatLng): AirLegEstimate {
   const distanceNm = haversineNm(from, to);
-  return {
-    distanceNm,
-    cruiseMinutes: HEMS_FLIGHT_SEGMENT_MIN,
-    totalMinutes: HEMS_TOTAL_FIXED_MIN,
-  };
+  const cruiseMinutes = (distanceNm / HEMS_CRUISE_KNOTS) * 60;
+  const totalMinutes = cruiseMinutes + HEMS_TOTAL_FIXED_MIN;
+  return { distanceNm, cruiseMinutes, totalMinutes };
 }
