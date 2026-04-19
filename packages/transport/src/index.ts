@@ -1,9 +1,18 @@
 import type { TransportCalculator, TransportEstimate } from "@triaggent/routing-engine";
 import type { LatLng } from "@triaggent/shared";
 import { osrmRoute } from "./osrm.js";
-import { airTime } from "./air.js";
+import {
+  airTime,
+  HEMS_ACTIVATION_MIN,
+  HEMS_GROUND_TO_LAUNCH_MIN,
+  HEMS_LANDING_MIN,
+  HEMS_HANDOFF_MIN,
+  HEMS_CRUISE_KNOTS,
+} from "./air.js";
 import { nearestMetar, meetsHemsMinimums, type MetarSnapshot } from "./noaa.js";
 import { coveringBase } from "./hems.js";
+
+const METERS_PER_MILE = 1609.344;
 
 export interface DualModeConfig {
   osrmBaseUrl?: string;
@@ -28,10 +37,14 @@ export function dualModeTransport(config: DualModeConfig = {}): TransportCalcula
     async estimate(from: LatLng, to: LatLng): Promise<TransportEstimate> {
       // Ground via OSRM (null if OSRM unavailable — signals D-tier fallback upstream)
       let groundMinutes: number | null = null;
+      let groundMiles: number | null = null;
       if (osrmBaseUrl) {
         try {
           const ground = await osrmRoute(osrmBaseUrl, from, to);
-          if (ground) groundMinutes = Math.round(ground.durationSec / 60);
+          if (ground) {
+            groundMinutes = Math.round(ground.durationSec / 60);
+            groundMiles = Math.round((ground.distanceMeters / METERS_PER_MILE) * 10) / 10;
+          }
         } catch {
           // Network error on OSRM — treat as unavailable rather than fail the rank.
         }
@@ -76,6 +89,16 @@ export function dualModeTransport(config: DualModeConfig = {}): TransportCalcula
         airMinutes,
         recommendedMode,
         timeSavedMinutes,
+        groundMiles,
+        airBreakdown: {
+          distanceNm: Math.round(air.distanceNm * 10) / 10,
+          cruiseMinutes: Math.round(air.cruiseMinutes),
+          activationMin: HEMS_ACTIVATION_MIN,
+          groundToLaunchMin: HEMS_GROUND_TO_LAUNCH_MIN,
+          landingMin: HEMS_LANDING_MIN,
+          handoffMin: HEMS_HANDOFF_MIN,
+          cruiseKnots: HEMS_CRUISE_KNOTS,
+        },
       };
     },
   };

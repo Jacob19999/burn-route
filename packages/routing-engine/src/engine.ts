@@ -114,6 +114,20 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
       transportMinutes: minutes,
       transportMode: estimate?.recommendedMode ?? "ground",
       reasoning: pack.reasoning(validated, c),
+      transportBreakdown: estimate
+        ? {
+            groundMinutes: estimate.groundMinutes,
+            groundMiles: estimate.groundMiles ?? null,
+            airMinutes: estimate.airMinutes,
+            airDistanceNm: estimate.airBreakdown?.distanceNm ?? null,
+            airCruiseMinutes: estimate.airBreakdown?.cruiseMinutes ?? null,
+            activationMin: estimate.airBreakdown?.activationMin ?? 15,
+            groundToLaunchMin: estimate.airBreakdown?.groundToLaunchMin ?? 8,
+            landingMin: estimate.airBreakdown?.landingMin ?? 6,
+            handoffMin: estimate.airBreakdown?.handoffMin ?? 8,
+            cruiseKnots: estimate.airBreakdown?.cruiseKnots ?? 135,
+          }
+        : undefined,
     }));
 
     // Optional Claude enrichment — overwrites rule-based reasoning when successful.

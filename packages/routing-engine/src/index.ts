@@ -30,11 +30,26 @@ export interface CapabilityRegistry {
   findWithinRadius(q: CapabilityQuery): Promise<CandidateContext[]>;
 }
 
+export interface AirBreakdown {
+  distanceNm: number;
+  cruiseMinutes: number;
+  activationMin: number;
+  groundToLaunchMin: number;
+  landingMin: number;
+  handoffMin: number;
+  cruiseKnots: number;
+}
+
 export interface TransportEstimate {
   groundMinutes: number | null;
   airMinutes: number | null;
   recommendedMode: "ground" | "air";
   timeSavedMinutes: number;
+  // Optional extras so the UI can render the calculation breakdown without
+  // pulling @triaggent/transport directly (which would make the dep graph
+  // circular — transport already depends on routing-engine for types).
+  groundMiles?: number | null;
+  airBreakdown?: AirBreakdown;
 }
 
 export interface TransportCalculator {

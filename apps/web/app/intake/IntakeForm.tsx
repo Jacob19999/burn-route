@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useMemo, useEffect, useRef, type FormEvent } from "react";
 import dynamic from "next/dynamic";
-import { splitZipEntry, type SplitZipOption } from "@triaggent/shared/geocode";
+import { resolveZip, splitZipEntry, type SplitZipOption } from "@triaggent/shared/geocode";
 import { MnTransferModal } from "./MnTransferModal";
 
 const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
@@ -11,6 +11,26 @@ const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
     <div className="h-80 w-full animate-pulse rounded-md border border-slate-200 bg-slate-50" />
   ),
 });
+
+const LocationMinimap = dynamic(() => import("./LocationMinimap"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-44 w-full animate-pulse rounded-md border border-slate-200 bg-slate-50 md:h-full md:min-h-[180px]" />
+  ),
+});
+
+interface TransportBreakdown {
+  groundMinutes: number | null;
+  groundMiles: number | null;
+  airMinutes: number | null;
+  airDistanceNm: number | null;
+  airCruiseMinutes: number | null;
+  activationMin: number;
+  groundToLaunchMin: number;
+  landingMin: number;
+  handoffMin: number;
+  cruiseKnots: number;
+}
 
 interface RankedCandidate {
   hospitalId: string;
@@ -22,6 +42,7 @@ interface RankedCandidate {
   transportMinutes: number;
   transportMode: "ground" | "air";
   reasoning: string;
+  transportBreakdown?: TransportBreakdown;
   capacityConfidence?: number;
   capacityAvailable?: string;
   bedsAvailable?: number | null;
@@ -43,7 +64,13 @@ interface RoutingRecommendation {
 }
 
 const MECHANISMS = ["flame", "scald", "chemical", "electrical", "contact", "inhalation", "other"] as const;
-type LocationMode = "zip" | "city" | "address";
+type LocationMode = "zip" | "address";
+
+interface ResolvedLoc {
+  lat: number;
+  lng: number;
+  source: string;
+}
 
 const COMORBIDITIES: Array<{ value: string; label: string }> = [
   { value: "diabetes", label: "Diabetes" },
@@ -58,9 +85,17 @@ export function IntakeForm() {
   const [mode, setMode] = useState<LocationMode>("zip");
   const [zip, setZip] = useState("");
   const [splitZipChoice, setSplitZipChoice] = useState<SplitZipOption | null>(null);
+  const [street, setStreet] = useState("");
   const [city, setCity] = useState("");
   const [stateCode, setStateCode] = useState("");
-  const [address, setAddress] = useState("");
+
+  // Resolved patient coords drive both the minimap preview and the preferred
+  // submit payload (server short-circuits {lat,lng} without re-geocoding).
+  // ZIP tab populates this client-side from the 33k-centroid bundle as the
+  // user types; Address tab fills it on "Get location" click.
+  const [resolvedLoc, setResolvedLoc] = useState<ResolvedLoc | null>(null);
+  const [addrBusy, setAddrBusy] = useState(false);
+  const [addrError, setAddrError] = useState<string | null>(null);
 
   // Detect ZIPs that straddle water (e.g. 49950 — Copper Harbor mainland +
   // Isle Royale). Centroid geocoding collapses them to one point; without
@@ -72,6 +107,37 @@ export function IntakeForm() {
   useEffect(() => {
     setSplitZipChoice(null);
   }, [zip, mode]);
+
+  // Auto-resolve the ZIP centroid locally as the user types — no network.
+  // Split-ZIP choice overrides the centroid (island vs mainland, etc).
+  useEffect(() => {
+    if (mode !== "zip") return;
+    if (splitZip) {
+      if (splitZipChoice) {
+        setResolvedLoc({ lat: splitZipChoice.lat, lng: splitZipChoice.lng, source: "split_zip" });
+      } else {
+        setResolvedLoc(null);
+      }
+      return;
+    }
+    if (zip.length === 5) {
+      const hit = resolveZip(zip);
+      if (hit) {
+        setResolvedLoc({ lat: hit.lat, lng: hit.lng, source: hit.source });
+        return;
+      }
+    }
+    setResolvedLoc(null);
+  }, [mode, zip, splitZip, splitZipChoice]);
+
+  // Address-tab: any edit invalidates the previously resolved pin (forces
+  // a fresh "Get location" click before submit). Also clears on tab switch
+  // *into* address mode so the previous ZIP-tab pin doesn't leak across.
+  useEffect(() => {
+    if (mode !== "address") return;
+    setResolvedLoc(null);
+    setAddrError(null);
+  }, [mode, street, city, stateCode]);
 
   const [patientCount, setPatientCount] = useState("1");
   const [age, setAge] = useState("");
@@ -114,6 +180,11 @@ export function IntakeForm() {
   const [geoError, setGeoError] = useState<string | null>(null);
 
   function patientLocationPayload() {
+    // Prefer client-resolved coords — server short-circuits {lat,lng} without
+    // re-geocoding, saving a Census/Nominatim hop on the hot path.
+    if (resolvedLoc) {
+      return { lat: resolvedLoc.lat, lng: resolvedLoc.lng };
+    }
     if (mode === "zip") {
       // Split-ZIP disambiguation: submit the chosen option's coords directly
       // so the server never sees an ambiguous {zip}.
@@ -122,8 +193,15 @@ export function IntakeForm() {
       }
       return { zip };
     }
-    if (mode === "city") return { city, state: stateCode.toUpperCase() };
-    return { address };
+    // Address tab without a resolved pin: fall back to raw fields; server
+    // resolveLocation will do Census OneLine → Nominatim.
+    if (street) {
+      return { address: [street, city, stateCode].filter(Boolean).join(", ") };
+    }
+    if (city && stateCode) {
+      return { city, state: stateCode.toUpperCase() };
+    }
+    return { address: "" };
   }
 
   // Polls /capacity every 4s, up to 90s, merging fresh signals into the
@@ -188,15 +266,17 @@ export function IntakeForm() {
 
   const locationSummary = useMemo(() => {
     if (mode === "zip") return zip || "—";
-    if (mode === "city") return city && stateCode ? `${city}, ${stateCode.toUpperCase()}` : "—";
-    return address || "—";
-  }, [mode, zip, city, stateCode, address]);
+    if (resolvedLoc && mode === "address") return "pinned";
+    const parts = [street, city, stateCode.toUpperCase()].filter(Boolean);
+    return parts.length ? parts.join(", ") : "—";
+  }, [mode, zip, resolvedLoc, street, city, stateCode]);
 
-  const canSubmit = Boolean(
-    (mode === "zip" ? zip && (!splitZip || splitZipChoice) : mode === "city" ? city && stateCode : address) &&
-    age && tbsa &&
-    !loading,
-  );
+  const hasLocation =
+    mode === "zip"
+      ? Boolean(zip && (!splitZip || splitZipChoice))
+      : Boolean(resolvedLoc || (city && stateCode) || street);
+
+  const canSubmit = Boolean(hasLocation && age && tbsa && !loading);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -397,6 +477,15 @@ export function IntakeForm() {
     setGeoBusy(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        // Drop the pin immediately from browser coords so the minimap reacts
+        // before the Census ZIP lookup round-trips. The ZIP-auto-resolve
+        // effect will overwrite with the centroid once setZip fires.
+        setMode("zip");
+        setResolvedLoc({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          source: "browser_geo",
+        });
         try {
           // Proxy through our own API — the Census geocoder doesn't send
           // CORS headers, so calling it directly from the browser fails.
@@ -406,7 +495,6 @@ export function IntakeForm() {
           if (!r.ok) throw new Error(`ZIP lookup HTTP ${r.status}`);
           const j = (await r.json()) as { zip?: string | null };
           if (j.zip) {
-            setMode("zip");
             setZip(j.zip);
             return;
           }
@@ -430,6 +518,50 @@ export function IntakeForm() {
     );
   }
 
+  // Address tab — resolve street/city/state to a pin via our server proxy.
+  // Server does Census OneLine → Nominatim; we just render the result.
+  async function resolveAddressLocation() {
+    setAddrError(null);
+    const trimmedStreet = street.trim();
+    const trimmedCity = city.trim();
+    const trimmedState = stateCode.trim().toUpperCase();
+    if (!trimmedStreet && !(trimmedCity && trimmedState.length === 2)) {
+      setAddrError("Enter a street, or city + 2-letter state.");
+      return;
+    }
+    setAddrBusy(true);
+    try {
+      const r = await fetch("/api/geo/address-to-coords", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          street: trimmedStreet,
+          city: trimmedCity,
+          state: trimmedState,
+        }),
+      });
+      const j = (await r.json()) as {
+        lat?: number;
+        lng?: number;
+        source?: string;
+        error?: string;
+      };
+      if (!r.ok || typeof j.lat !== "number" || typeof j.lng !== "number") {
+        setAddrError(j.error ?? `Lookup failed (HTTP ${r.status})`);
+        return;
+      }
+      setResolvedLoc({ lat: j.lat, lng: j.lng, source: j.source ?? "server" });
+    } catch (err) {
+      setAddrError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAddrBusy(false);
+    }
+  }
+
+  const canGetAddressLocation =
+    !addrBusy &&
+    (street.trim().length > 0 || (city.trim().length > 0 && stateCode.trim().length === 2));
+
   return (
     <div className="space-y-6 pb-28 md:pb-0">
       <form onSubmit={onSubmit} className="grid gap-5 rounded-lg border border-slate-200 bg-white p-5 shadow-sm md:p-6">
@@ -438,104 +570,135 @@ export function IntakeForm() {
         <section className="grid gap-3">
           <SectionHeader>Location</SectionHeader>
           <SegmentedControl
-            options={[{ v: "zip", label: "ZIP" }, { v: "city", label: "City" }, { v: "address", label: "Address" }]}
+            options={[
+              { v: "zip", label: "By postal code" },
+              { v: "address", label: "By address" },
+            ]}
             value={mode}
             onChange={(v) => setMode(v as LocationMode)}
           />
-          {mode === "zip" && (
+          <div className="grid gap-3 md:grid-cols-2">
             <div className="grid gap-2">
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]{5}"
-                  maxLength={5}
-                  required
-                  autoFocus
-                  placeholder="e.g. 59101"
-                  value={zip}
-                  onChange={(e) => setZip(e.target.value)}
-                  className="input min-h-[44px] flex-1 text-base"
-                />
-                <button
-                  type="button"
-                  onClick={useMyLocation}
-                  disabled={geoBusy}
-                  className="min-h-[44px] rounded-md border border-slate-200 px-3 text-xs text-burn-700 hover:bg-slate-50 disabled:opacity-60"
-                >
-                  {geoBusy ? "locating…" : "use my location"}
-                </button>
-              </div>
-              {geoError && (
-                <div className="text-xs text-red-600">{geoError}</div>
-              )}
-              {splitZip && (
-                <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
-                  <div className="font-semibold text-amber-900">
-                    ZIP {zip} spans water — confirm location
+              {mode === "zip" ? (
+                <>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]{5}"
+                      maxLength={5}
+                      autoFocus
+                      placeholder="e.g. 59101"
+                      value={zip}
+                      onChange={(e) => setZip(e.target.value)}
+                      className="input min-h-[44px] flex-1 text-base"
+                    />
+                    <button
+                      type="button"
+                      onClick={useMyLocation}
+                      disabled={geoBusy}
+                      className="min-h-[44px] rounded-md border border-slate-200 px-3 text-xs text-burn-700 hover:bg-slate-50 disabled:opacity-60"
+                    >
+                      {geoBusy ? "locating…" : "Use my location"}
+                    </button>
                   </div>
-                  <div className="mt-1 text-xs text-amber-800">
-                    {splitZip.note ?? splitZip.label}
+                  {geoError && (
+                    <div className="text-xs text-red-600">{geoError}</div>
+                  )}
+                  {splitZip && (
+                    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+                      <div className="font-semibold text-amber-900">
+                        ZIP {zip} spans water — confirm location
+                      </div>
+                      <div className="mt-1 text-xs text-amber-800">
+                        {splitZip.note ?? splitZip.label}
+                      </div>
+                      <div className="mt-2 grid gap-1.5">
+                        {splitZip.options.map((opt) => {
+                          const checked = splitZipChoice?.id === opt.id;
+                          return (
+                            <label
+                              key={opt.id}
+                              className={`flex min-h-[40px] cursor-pointer items-center gap-2 rounded border px-2 py-1.5 text-sm transition ${
+                                checked
+                                  ? "border-burn-400 bg-white text-burn-900"
+                                  : "border-amber-200 bg-white/70 text-slate-700 hover:bg-white"
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="split-zip-choice"
+                                checked={checked}
+                                onChange={() => setSplitZipChoice(opt)}
+                                className="h-4 w-4 text-burn-500 focus:ring-burn-500"
+                              />
+                              <span className="font-medium">{opt.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    placeholder="Street address"
+                    value={street}
+                    onChange={(e) => setStreet(e.target.value)}
+                    className="input min-h-[44px] text-base"
+                    autoComplete="street-address"
+                  />
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      placeholder="City"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="input min-h-[44px] col-span-2 text-base"
+                      autoComplete="address-level2"
+                    />
+                    <input
+                      type="text"
+                      placeholder="ST"
+                      maxLength={2}
+                      value={stateCode}
+                      onChange={(e) => setStateCode(e.target.value)}
+                      className="input min-h-[44px] uppercase text-base"
+                      autoComplete="address-level1"
+                    />
                   </div>
-                  <div className="mt-2 grid gap-1.5">
-                    {splitZip.options.map((opt) => {
-                      const checked = splitZipChoice?.id === opt.id;
-                      return (
-                        <label
-                          key={opt.id}
-                          className={`flex min-h-[40px] cursor-pointer items-center gap-2 rounded border px-2 py-1.5 text-sm transition ${
-                            checked
-                              ? "border-burn-400 bg-white text-burn-900"
-                              : "border-amber-200 bg-white/70 text-slate-700 hover:bg-white"
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="split-zip-choice"
-                            checked={checked}
-                            onChange={() => setSplitZipChoice(opt)}
-                            className="h-4 w-4 text-burn-500 focus:ring-burn-500"
-                          />
-                          <span className="font-medium">{opt.label}</span>
-                        </label>
-                      );
-                    })}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={resolveAddressLocation}
+                      disabled={!canGetAddressLocation}
+                      className="min-h-[40px] rounded-md border border-burn-200 bg-burn-50 px-3 text-xs font-medium text-burn-900 hover:bg-burn-100 disabled:opacity-50"
+                    >
+                      {addrBusy ? "Locating…" : "Get location"}
+                    </button>
+                    {resolvedLoc && !addrBusy && (
+                      <span className="text-xs text-emerald-700">
+                        Pinned ({resolvedLoc.lat.toFixed(3)}, {resolvedLoc.lng.toFixed(3)})
+                      </span>
+                    )}
                   </div>
-                </div>
+                  {addrError && (
+                    <div className="text-xs text-red-600">{addrError}</div>
+                  )}
+                </>
               )}
             </div>
-          )}
-          {mode === "city" && (
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="text"
-                required
-                placeholder="City"
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className="input min-h-[44px] col-span-2 text-base"
-              />
-              <input
-                type="text"
-                required
-                placeholder="ST"
-                maxLength={2}
-                value={stateCode}
-                onChange={(e) => setStateCode(e.target.value)}
-                className="input min-h-[44px] uppercase text-base"
-              />
-            </div>
-          )}
-          {mode === "address" && (
-            <input
-              type="text"
-              required
-              placeholder="123 Main St, Billings, MT 59101"
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="input min-h-[44px] text-base"
+            <LocationMinimap
+              patient={resolvedLoc}
+              placeholder={
+                mode === "zip"
+                  ? "Enter ZIP or use my location"
+                  : "Fill fields and click Get location"
+              }
             />
-          )}
+          </div>
         </section>
 
         {/* Section 2 — Clinical */}
@@ -923,6 +1086,25 @@ function CandidateCard({
   const [mode, setMode] = useState<"ground" | "air">(c.transportMode);
   const isConfirmed = confirmedHospitalId === c.hospitalId;
   const isDisabled = confirmedHospitalId !== null && !isConfirmed;
+
+  const bd = c.transportBreakdown;
+  // Resolve the minutes for the currently-toggled mode. Prefer the per-mode
+  // breakdown (populated by Tier A/B), else fall back to the engine's
+  // recommended transportMinutes when the toggled mode matches it. Null
+  // signals the ETA is unknown for that mode (older Lambda payload, HEMS
+  // gated, or OSRM unreachable) — we still allow the physician to pick it
+  // since mode is a clinical override and briefing/PDF regen doesn't need
+  // minutes to proceed.
+  const groundMinutes = bd?.groundMinutes ?? (c.transportMode === "ground" ? c.transportMinutes : null);
+  const airMinutes = bd?.airMinutes ?? (c.transportMode === "air" ? c.transportMinutes : null);
+  const displayedMinutes = mode === "air" ? airMinutes : groundMinutes;
+  // A mode is *explicitly* known to be unavailable only when the breakdown
+  // is present AND that mode's minutes is null (HEMS gated / OSRM down).
+  // Missing breakdown entirely = unknown ETA, not unavailable — toggle stays
+  // clickable so the physician can still override.
+  const groundKnownUnavailable = bd !== undefined && bd.groundMinutes === null;
+  const airKnownUnavailable = bd !== undefined && bd.airMinutes === null;
+
   return (
     <article
       className={`rounded-md border p-4 shadow-sm transition ${
@@ -933,34 +1115,52 @@ function CandidateCard({
             : "border-slate-200 bg-white"
       }`}
     >
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-base font-semibold text-slate-900">
-          <span className="mr-2 text-burn-700">#{i + 1}</span>
-          {c.name}
-        </h3>
-        <div className="shrink-0 text-right text-xs text-slate-400">
-          <div>
-            ~{c.transportMinutes} min {c.transportMode}
-          </div>
-          <div>score {c.capabilityScore}</div>
-        </div>
-      </div>
-      <div className="mt-1.5 flex flex-wrap gap-2 text-xs">
+      <h3 className="text-base font-semibold text-slate-900">
+        <span className="mr-2 text-burn-700">#{i + 1}</span>
+        {c.name}
+      </h3>
+
+      {/* Single meta row: beds · transport · score. Transport span is a
+          hover target that reveals the calculation breakdown. */}
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
         <CapacityBadge cand={c} patientCount={patientCount} />
+        <TransportMeta
+          mode={mode}
+          minutes={displayedMinutes}
+          breakdown={bd}
+          knownUnavailable={mode === "air" ? airKnownUnavailable : groundKnownUnavailable}
+        />
+        <span
+          className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-600"
+          title="Capability score = sum of ABA rule-hit weights for tags the center has + static capability-tag weights (aba_verified_burn:10, pediatric_burn:6, level_1_trauma:4, hems_landing_zone:2)."
+        >
+          score {c.capabilityScore}
+        </span>
         {isConfirmed && (
           <span className="inline-flex items-center rounded-full bg-emerald-600 px-2 py-0.5 text-white">
             Plan confirmed
           </span>
         )}
       </div>
+
       <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.reasoning}</p>
       {!transferred && !confirmedHospitalId && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
           <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
-            <ModeBtn active={mode === "ground"} onClick={() => setMode("ground")}>
+            <ModeBtn
+              active={mode === "ground"}
+              disabled={groundKnownUnavailable}
+              recommended={c.transportMode === "ground"}
+              onClick={() => setMode("ground")}
+            >
               ground
             </ModeBtn>
-            <ModeBtn active={mode === "air"} onClick={() => setMode("air")}>
+            <ModeBtn
+              active={mode === "air"}
+              disabled={airKnownUnavailable}
+              recommended={c.transportMode === "air"}
+              onClick={() => setMode("air")}
+            >
               air
             </ModeBtn>
           </div>
@@ -991,23 +1191,219 @@ function CandidateCard({
 
 function ModeBtn({
   active,
+  disabled,
+  recommended,
   onClick,
   children,
 }: {
   active: boolean;
+  disabled?: boolean;
+  recommended?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
+  const title = disabled
+    ? "mode reported unavailable (HEMS coverage / weather / OSRM)"
+    : recommended
+      ? "recommended by ranker"
+      : "override — physician selects alternate mode";
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`min-h-[32px] rounded px-2.5 font-medium capitalize transition ${
+      disabled={disabled}
+      title={title}
+      className={`relative min-h-[32px] rounded px-2.5 font-medium capitalize transition ${
         active ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
-      }`}
+      } ${disabled ? "cursor-not-allowed opacity-40" : ""}`}
     >
       {children}
+      {recommended && !disabled && (
+        <span
+          aria-hidden
+          className="absolute -top-1 -right-1 inline-flex h-2 w-2 rounded-full bg-burn-500 ring-2 ring-white"
+        />
+      )}
     </button>
+  );
+}
+
+// Transport-minutes pill with a hover-revealed calculation tooltip. Uses the
+// `group` pattern so we can keep the popover pure-Tailwind — no new deps.
+function TransportMeta({
+  mode,
+  minutes,
+  breakdown,
+  knownUnavailable,
+}: {
+  mode: "ground" | "air";
+  minutes: number | null;
+  breakdown?: TransportBreakdown;
+  knownUnavailable: boolean;
+}) {
+  const label =
+    minutes !== null
+      ? `~${minutes} min ${mode}`
+      : knownUnavailable
+        ? `${mode} unavailable`
+        : `${mode} · ETA pending`;
+  return (
+    <span className="group relative inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-slate-700">
+      <span
+        aria-hidden
+        className={`inline-block h-1.5 w-1.5 rounded-full ${
+          mode === "air" ? "bg-sky-500" : "bg-emerald-500"
+        }`}
+      />
+      <span className="cursor-help underline decoration-dotted underline-offset-2">{label}</span>
+      <TransportTooltip
+        mode={mode}
+        minutes={minutes}
+        breakdown={breakdown}
+        knownUnavailable={knownUnavailable}
+      />
+    </span>
+  );
+}
+
+function TransportTooltip({
+  mode,
+  minutes,
+  breakdown,
+  knownUnavailable,
+}: {
+  mode: "ground" | "air";
+  minutes: number | null;
+  breakdown?: TransportBreakdown;
+  knownUnavailable: boolean;
+}) {
+  return (
+    <span
+      role="tooltip"
+      className="pointer-events-none absolute left-0 top-full z-20 mt-1 hidden w-72 rounded-md border border-slate-200 bg-white p-3 text-left text-[11px] leading-relaxed text-slate-700 shadow-lg group-hover:block group-focus-within:block"
+    >
+      {mode === "air" ? (
+        <AirTooltipBody minutes={minutes} breakdown={breakdown} knownUnavailable={knownUnavailable} />
+      ) : (
+        <GroundTooltipBody minutes={minutes} breakdown={breakdown} knownUnavailable={knownUnavailable} />
+      )}
+    </span>
+  );
+}
+
+function AirTooltipBody({
+  minutes,
+  breakdown,
+  knownUnavailable,
+}: {
+  minutes: number | null;
+  breakdown?: TransportBreakdown;
+  knownUnavailable: boolean;
+}) {
+  if (minutes === null) {
+    return knownUnavailable ? (
+      <>
+        <div className="mb-1 font-semibold text-slate-900">Air transport unavailable</div>
+        <div className="text-slate-500">
+          Gated by HEMS coverage or weather mins. Falling back to ground.
+        </div>
+      </>
+    ) : (
+      <>
+        <div className="mb-1 font-semibold text-slate-900">Air ETA pending</div>
+        <div className="text-slate-500">
+          Breakdown not returned by this ranker response. You can still select air
+          as the confirmed mode; briefing + transfer packet will regenerate accordingly.
+        </div>
+      </>
+    );
+  }
+  const activation = breakdown?.activationMin ?? 15;
+  const groundToLaunch = breakdown?.groundToLaunchMin ?? 8;
+  const landing = breakdown?.landingMin ?? 6;
+  const handoff = breakdown?.handoffMin ?? 8;
+  const distanceNm = breakdown?.airDistanceNm;
+  const cruiseMin = breakdown?.airCruiseMinutes;
+  return (
+    <>
+      <div className="mb-1.5 font-semibold text-slate-900">Air transport breakdown</div>
+      {typeof distanceNm === "number" && (
+        <Row label="Flight distance" value={`${distanceNm} nm`} />
+      )}
+      <Row label="Dispatch / spin-up" value={`${activation} min`} />
+      <Row label="Ground to launch site" value={`${groundToLaunch} min`} />
+      <Row
+        label="Flight segment"
+        value={
+          typeof cruiseMin === "number"
+            ? `${Math.round(cruiseMin)} mins`
+            : "—"
+        }
+      />
+      <Row label="Landing to facility" value={`${landing} min`} />
+      <Row label="Handoff" value={`${handoff} min`} />
+      <div className="my-1.5 border-t border-slate-100" />
+      <Row label="Total" value={`${minutes} min`} strong />
+    </>
+  );
+}
+
+function GroundTooltipBody({
+  minutes,
+  breakdown,
+  knownUnavailable,
+}: {
+  minutes: number | null;
+  breakdown?: TransportBreakdown;
+  knownUnavailable: boolean;
+}) {
+  if (minutes === null) {
+    return knownUnavailable ? (
+      <>
+        <div className="mb-1 font-semibold text-slate-900">Ground transport unavailable</div>
+        <div className="text-slate-500">
+          OSRM route not reachable (likely water crossing or OSRM down).
+        </div>
+      </>
+    ) : (
+      <>
+        <div className="mb-1 font-semibold text-slate-900">Ground ETA pending</div>
+        <div className="text-slate-500">
+          Breakdown not returned by this ranker response. You can still select ground
+          as the confirmed mode; briefing + transfer packet will regenerate accordingly.
+        </div>
+      </>
+    );
+  }
+  const miles = breakdown?.groundMiles;
+  return (
+    <>
+      <div className="mb-1.5 font-semibold text-slate-900">Ground transport breakdown</div>
+      {typeof miles === "number" && <Row label="Driving distance" value={`${miles} mi`} />}
+      <Row label="Driving time" value={`${minutes} min`} strong />
+      <div className="my-1.5 border-t border-slate-100" />
+      <div className="flex items-center gap-1.5">
+        <span aria-hidden className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
+        <span className="text-slate-700">
+          Traffic: normal speeds
+          <span className="ml-1 text-slate-400">(placeholder)</span>
+        </span>
+      </div>
+      <div className="mt-1 text-[10px] text-slate-400">
+        Live traffic feed coming — green = flowing, yellow = reduced, red = delays.
+      </div>
+    </>
+  );
+}
+
+function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <span className={strong ? "font-semibold text-slate-900" : "text-slate-600"}>{label}</span>
+      <span className={`tabular-nums ${strong ? "font-semibold text-slate-900" : "text-slate-800"}`}>
+        {value}
+      </span>
+    </div>
   );
 }
 

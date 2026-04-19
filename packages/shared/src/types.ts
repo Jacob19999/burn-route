@@ -46,6 +46,23 @@ export interface ResolvedCase extends Omit<CaseInput, "patientLocation"> {
 
 export type DegradationTier = "A" | "B" | "C" | "D";
 
+export interface TransportBreakdown {
+  // Ground (OSRM) — null when OSRM is unavailable or the route is unreachable.
+  groundMinutes: number | null;
+  groundMiles: number | null;
+  // Air (HEMS model) — null when coverage- or weather-gated.
+  airMinutes: number | null;
+  airDistanceNm: number | null;
+  airCruiseMinutes: number | null;
+  // Fixed HEMS penalties — echoed so the UI can render the breakdown without
+  // re-hardcoding the constants out of @triaggent/transport.
+  activationMin: number;
+  groundToLaunchMin: number;
+  landingMin: number;
+  handoffMin: number;
+  cruiseKnots: number;
+}
+
 export interface RankedCandidate {
   hospitalId: string;
   name: string;
@@ -57,6 +74,10 @@ export interface RankedCandidate {
   transportMinutes: number;
   transportMode: "ground" | "air";
   reasoning: string;
+  // Optional — populated by the full ranker path (Tier A/B). Tier-C location-
+  // only and Tier-D edge-cached payloads omit this; the UI falls back to
+  // transportMinutes + transportMode when absent.
+  transportBreakdown?: TransportBreakdown;
 }
 
 export interface RoutingRecommendation {
