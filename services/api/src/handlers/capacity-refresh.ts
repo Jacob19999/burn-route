@@ -13,6 +13,9 @@ import { logger } from "../lib/logger.js";
 const InputSchema = z.object({
   caseId: z.string().uuid(),
   hospitalIds: z.array(z.string().uuid()).min(1).max(10),
+  // Vercel env that issued this request. Selects between the dev and prod
+  // demo-override numbers so the right developer's cell rings during testing.
+  clientEnv: z.enum(["production", "preview", "development"]).optional(),
 });
 
 export const handler: APIGatewayProxyHandlerV2 = async (event) => {
@@ -22,9 +25,9 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   const parsed = InputSchema.safeParse(payload);
   if (!parsed.success) return bad(422, "validation failed", parsed.error.flatten());
 
-  const { caseId, hospitalIds } = parsed.data;
+  const { caseId, hospitalIds, clientEnv } = parsed.data;
   logger.appendKeys({ caseId, handler: "capacity-refresh" });
-  logger.info("capacity_refresh_start", { hospitals: hospitalIds.length });
+  logger.info("capacity_refresh_start", { hospitals: hospitalIds.length, clientEnv: clientEnv ?? "unknown" });
 
   const db = supabaseService();
   const { data: hospitals } = await db
@@ -35,9 +38,16 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   const agentId = process.env.RETELL_AGENT_ID ?? null;
   const fromNumber = process.env.RETELL_FROM_NUMBER ?? null;
-  // DEV-ONLY: route every hospital dial to a test cell so coordinators aren't
-  // rung during demo/dev. REMOVE THIS FALLBACK BEFORE MERGING TO MAIN.
-  const demoOverride = process.env.RETELL_DEMO_OVERRIDE_TO ?? "+15073516545";
+  // Both envs reroute dials so real coordinators aren't paged during demos.
+  // Dev deploys ring the dev developer; prod deploys ring the main developer.
+  // Falls back to the generic RETELL_DEMO_OVERRIDE_TO if the env-specific var
+  // isn't populated, keeping existing single-env setups working.
+  const devOverride = process.env.RETELL_DEMO_OVERRIDE_TO_DEV || null;
+  const prodOverride = process.env.RETELL_DEMO_OVERRIDE_TO || null;
+  const demoOverrideTarget =
+    clientEnv === "production" ? prodOverride :
+    clientEnv === "preview" || clientEnv === "development" ? (devOverride ?? prodOverride) :
+    prodOverride;
 
   const results = await Promise.all(
     hospitals.map(async (h) => {
@@ -47,7 +57,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
         hospitalPhone: (h.phone as string | null) ?? null,
         agentId,
         fromNumber,
-        demoOverrideToNumber: demoOverride,
+        demoOverrideToNumber: demoOverrideTarget,
       });
       return {
         hospitalId: h.id,

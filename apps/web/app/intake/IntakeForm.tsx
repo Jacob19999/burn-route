@@ -239,10 +239,11 @@ export function IntakeForm() {
       if (apiBase && callIds.length > 0) {
         const stopHandle = { stop: false };
         pollStopRef.current = stopHandle;
+        const clientEnv = process.env.NEXT_PUBLIC_VERCEL_ENV ?? "development";
         fetch(`${apiBase}/capacity-refresh`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ caseId: rec.caseId, hospitalIds: callIds }),
+          body: JSON.stringify({ caseId: rec.caseId, hospitalIds: callIds, clientEnv }),
         }).catch(() => {});
         pollCapacity(apiBase, callIds, stopHandle);
       }

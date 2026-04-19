@@ -23,6 +23,7 @@ async function main() {
     mode: "cascade" as const,
     caseId: randomUUID(),
     hospitals: [{ id: data.id, name: data.name, phone: data.phone }],
+    clientEnv: "development" as const,
   };
 
   const lambda = new LambdaClient({ region: process.env.AWS_REGION ?? "us-east-1" });
