@@ -83,6 +83,14 @@ interface RankedCandidate {
   capacitySource?: string;       // "cache" | "tinyfish" | "retell" | "stale"
   capacityObservedAt?: string;   // ISO; drives the "refreshed N min ago" subline.
   capacityCallState?: "idle" | "calling" | "resolved";
+  // Per-hospital transfer protocol read from hospitals.metadata via /rank.
+  // Present only for scraped hospitals (see scripts/scrape-regions-burn.ts);
+  // when populated, drives the prenotif preview readback.
+  transferProtocol?: {
+    acceptsCriteria?: string;
+    requiredFields?: string[];
+    sourceUrl?: string;
+  };
 }
 
 // ABA referral-criteria verdict — mirrors the shared type. Attached by the
@@ -2209,10 +2217,18 @@ function PrimaryRecommendation({
         additionalMechanisms: caseInput.additionalMechanisms as Mechanism[],
         inhalationInjury: caseInput.inhalationInjury,
       },
-      { name: c.name, transportMinutes: c.transportMinutes, transportMode: mode },
+      {
+        name: c.name,
+        transportMinutes: c.transportMinutes,
+        transportMode: mode,
+        // Pipe the per-hospital transfer protocol (from hospitals.metadata via
+        // /rank) into the builder so the physician preview reads back the same
+        // acceptance criteria + required handoff fields the call will speak.
+        transferProtocol: c.transferProtocol,
+      },
       "the referring facility",
     ),
-    [caseInput, c.name, c.transportMinutes, mode],
+    [caseInput, c.name, c.transportMinutes, c.transferProtocol, mode],
   );
 
   const sendPrenotif = useCallback(async () => {

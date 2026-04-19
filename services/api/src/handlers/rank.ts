@@ -60,6 +60,40 @@ async function lookupCapacitySignals(hospitalIds: string[]): Promise<Map<string,
   return out;
 }
 
+// Per-hospital transfer protocol pulled from hospitals.metadata.transfer_protocol.
+// Populated by scripts/scrape-regions-burn.ts or the seed fallback — only a
+// handful of hospitals have one today. Returned as a Map so the enrichment step
+// stays O(N).
+interface TransferProtocolHit {
+  acceptsCriteria?: string;
+  requiredFields?: string[];
+  sourceUrl?: string;
+}
+async function lookupTransferProtocols(hospitalIds: string[]): Promise<Map<string, TransferProtocolHit>> {
+  if (hospitalIds.length === 0) return new Map();
+  const { data } = await supabaseService()
+    .from("hospitals")
+    .select("id, metadata")
+    .in("id", hospitalIds);
+  const out = new Map<string, TransferProtocolHit>();
+  for (const row of data ?? []) {
+    const raw = (row.metadata as Record<string, unknown> | null | undefined)?.transfer_protocol;
+    if (!raw || typeof raw !== "object") continue;
+    const obj = raw as Record<string, unknown>;
+    const hit: TransferProtocolHit = {
+      acceptsCriteria: typeof obj.accepts_criteria === "string" ? obj.accepts_criteria : undefined,
+      requiredFields: Array.isArray(obj.required_fields)
+        ? (obj.required_fields as unknown[]).filter((x): x is string => typeof x === "string")
+        : undefined,
+      sourceUrl: typeof obj.source_url === "string" ? obj.source_url : undefined,
+    };
+    if (hit.acceptsCriteria || (hit.requiredFields && hit.requiredFields.length > 0)) {
+      out.set(row.id as string, hit);
+    }
+  }
+  return out;
+}
+
 export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   if (!event.body) return bad(400, "missing body");
   let payload: unknown;
@@ -170,7 +204,11 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
     // Enrich with capacity-cache hits + bed-sufficiency for the cohort size.
     const patientCount = parsed.data.patientCount;
-    const caps = await lookupCapacitySignals(unionCandidates.map((c) => c.hospitalId));
+    const hospitalIds = unionCandidates.map((c) => c.hospitalId);
+    const [caps, transferProtocols] = await Promise.all([
+      lookupCapacitySignals(hospitalIds),
+      lookupTransferProtocols(hospitalIds),
+    ]);
     const enriched = unionCandidates.map((c) => {
       const hit = caps.get(c.hospitalId);
       const beds = hit?.bedsAvailable ?? null;
@@ -178,6 +216,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
       //                 false → known and < patientCount (insufficient for cohort)
       //                 null  → bed count unknown (use "call to confirm")
       const bedsSufficient = beds == null ? null : beds >= patientCount;
+      const transferProtocol = transferProtocols.get(c.hospitalId);
       return {
         ...c,
         capacityConfidence: hit?.confidence ?? 0,
@@ -187,6 +226,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
         bedsAvailable: beds,
         bedsSufficient,
         callToConfirm: !hit || bedsSufficient === false,
+        ...(transferProtocol ? { transferProtocol } : {}),
       };
     });
 

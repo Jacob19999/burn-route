@@ -132,14 +132,26 @@ export async function POST(req: Request) {
       string,
       { available: string; confidence: number; bedsAvailable: number | null; source: CapSource; observedAt: string }
     >();
+    // Per-hospital transfer protocol pulled from hospitals.metadata. Only
+    // scraped hospitals have one — see scripts/scrape-regions-burn.ts.
+    const transferProtocols = new Map<
+      string,
+      { acceptsCriteria?: string; requiredFields?: string[]; sourceUrl?: string }
+    >();
     if (ids.length) {
-      const { data } = await supabaseService()
-        .from("capacity_signals")
-        .select("hospital_id, available, confidence, beds_available, source, expires_at, observed_at")
-        .in("hospital_id", ids)
-        .gt("expires_at", new Date().toISOString())
-        .order("observed_at", { ascending: false });
-      for (const row of data ?? []) {
+      const [capsRes, hospRes] = await Promise.all([
+        supabaseService()
+          .from("capacity_signals")
+          .select("hospital_id, available, confidence, beds_available, source, expires_at, observed_at")
+          .in("hospital_id", ids)
+          .gt("expires_at", new Date().toISOString())
+          .order("observed_at", { ascending: false }),
+        supabaseService()
+          .from("hospitals")
+          .select("id, metadata")
+          .in("id", ids),
+      ]);
+      for (const row of capsRes.data ?? []) {
         const id = row.hospital_id as string;
         if (!caps.has(id)) caps.set(id, {
           available: row.available as string,
@@ -149,11 +161,28 @@ export async function POST(req: Request) {
           observedAt: row.observed_at as string,
         });
       }
+      for (const row of hospRes.data ?? []) {
+        const raw = (row.metadata as Record<string, unknown> | null | undefined)?.transfer_protocol;
+        if (!raw || typeof raw !== "object") continue;
+        const obj = raw as Record<string, unknown>;
+        const accepts = typeof obj.accepts_criteria === "string" ? obj.accepts_criteria : undefined;
+        const fields = Array.isArray(obj.required_fields)
+          ? (obj.required_fields as unknown[]).filter((x): x is string => typeof x === "string")
+          : undefined;
+        if (accepts || (fields && fields.length > 0)) {
+          transferProtocols.set(row.id as string, {
+            acceptsCriteria: accepts,
+            requiredFields: fields,
+            sourceUrl: typeof obj.source_url === "string" ? obj.source_url : undefined,
+          });
+        }
+      }
     }
     const enriched = unionCandidates.map((c) => {
       const hit = caps.get(c.hospitalId);
       const beds = hit?.bedsAvailable ?? null;
       const bedsSufficient = beds == null ? null : beds >= patientCount;
+      const transferProtocol = transferProtocols.get(c.hospitalId);
       return {
         ...c,
         capacityConfidence: hit?.confidence ?? 0,
@@ -163,6 +192,7 @@ export async function POST(req: Request) {
         callToConfirm: !hit || bedsSufficient === false,
         capacitySource: hit?.source ?? "unknown",
         capacityObservedAt: hit?.observedAt,
+        ...(transferProtocol ? { transferProtocol } : {}),
       };
     });
 

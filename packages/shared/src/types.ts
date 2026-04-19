@@ -195,6 +195,16 @@ export interface RankedCandidate {
   // can tell at a glance whether a TinyFish / Retell signal is fresh or
   // going stale inside its 30-min TTL window.
   capacityObservedAt?: string;
+  // Per-hospital transfer protocol, read from hospitals.metadata. Populated
+  // by scripts/scrape-regions-burn.ts (TinyFish) or the seed fallback. Only
+  // present for hospitals we've scraped. Drives the prenotification call
+  // script and the physician UI preview so both read back the receiving
+  // facility's acceptance criteria and required handoff fields.
+  transferProtocol?: {
+    acceptsCriteria?: string;
+    requiredFields?: string[];
+    sourceUrl?: string;
+  };
 }
 
 // ABA referral-criteria verdict for the case. "Met" means at least one
