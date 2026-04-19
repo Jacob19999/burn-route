@@ -1431,7 +1431,7 @@ function PillGrid<T extends string>({
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="grid gap-1 text-[14px]">
-      <span className="flex items-baseline gap-1.5">
+      <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
         <span className="font-semibold text-ink-700">{label}</span>
         {hint && <span className="text-[11px] font-medium uppercase tracking-eyebrow text-ink-400">{hint}</span>}
       </span>
