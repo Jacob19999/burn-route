@@ -8,6 +8,7 @@ export {
 export type { PatientAssignment, AllocateCohortArgs } from "./cohort.js";
 export {
   buildPrenotifScript,
+  buildCohortPrenotifScript,
   PRENOTIF_SCRIPT_VERSION,
   type PrenotifCaseFields,
   type PrenotifHospital,

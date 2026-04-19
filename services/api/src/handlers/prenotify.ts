@@ -1,7 +1,7 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { z } from "zod";
-import { supabaseService } from "@triaggent/shared";
-import type { Mechanism } from "@triaggent/shared";
+import { supabaseService, buildCohortPrenotifScript, MechanismSchema } from "@triaggent/shared";
+import type { Mechanism, PrenotifCaseFields } from "@triaggent/shared";
 import {
   buildPrenotifScript,
   placePrenotificationCall,
@@ -19,6 +19,20 @@ import { logger } from "../lib/logger.js";
 // agent plays the MP3 and refuses clinical Q&A — see PRENOTIF_AGENT in
 // packages/voice-agents/src/prenotif.ts.
 
+// Optional per-patient clinical profiles. When present, the handler places
+// a mass-casualty call listing every patient routed to this hospital plus
+// the scene total. When absent, the handler falls back to the legacy
+// single-profile path (read from the cases row). The UI is the authoritative
+// source for the split — the server could reconstruct it from patients_json
+// + assignments but trusts the client to hand over the already-grouped list.
+const CohortPatientSchema = z.object({
+  ageYears: z.number().int().nonnegative(),
+  tbsaPercent: z.number().min(0).max(100),
+  mechanism: MechanismSchema,
+  additionalMechanisms: z.array(MechanismSchema).max(6).optional(),
+  inhalationInjury: z.boolean().default(false),
+});
+
 const InputSchema = z.object({
   caseId: z.string().uuid(),
   hospitalId: z.string().uuid(),
@@ -27,6 +41,8 @@ const InputSchema = z.object({
   transportMode: z.enum(["ground", "air"]),
   referringHospitalName: z.string().trim().min(1).max(120).optional(),
   clientEnv: z.enum(["production", "preview", "development"]).optional(),
+  patients: z.array(CohortPatientSchema).min(1).max(50).optional(),
+  sceneTotalPatients: z.number().int().positive().max(50).optional(),
 });
 
 export const handler: APIGatewayProxyHandlerV2 = async (event) => {
@@ -92,19 +108,40 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   // Build the script from structured fields. Pure function — the UI preview
   // runs the same code path, so the physician's preview is byte-identical to
-  // what gets synthesized.
+  // what gets synthesized. When the client hands over per-patient profiles
+  // (mass-casualty path), use the cohort builder so the call lists every
+  // patient routed to this hospital plus the scene total; otherwise fall
+  // back to the legacy single-profile path reading from the case row.
   const referring = input.referringHospitalName?.trim() || "the referring facility";
-  const script = buildPrenotifScript(
-    {
-      ageYears: caseRow.age_years as number,
-      tbsaPercent: caseRow.tbsa_percent as number,
-      mechanism: caseRow.mechanism as Mechanism,
-      additionalMechanisms: (caseRow.additional_mechanisms ?? []) as Mechanism[],
-      inhalationInjury: (caseRow.inhalation_injury ?? false) as boolean,
-    },
-    { name: input.hospitalName, transportMinutes: input.transportMinutes, transportMode: input.transportMode },
-    referring,
-  );
+  const hospital = {
+    name: input.hospitalName,
+    transportMinutes: input.transportMinutes,
+    transportMode: input.transportMode,
+  };
+  let script: string;
+  if (input.patients && input.patients.length > 0) {
+    const profiles: PrenotifCaseFields[] = input.patients.map((p) => ({
+      ageYears: p.ageYears,
+      tbsaPercent: p.tbsaPercent,
+      mechanism: p.mechanism,
+      additionalMechanisms: p.additionalMechanisms ?? [],
+      inhalationInjury: p.inhalationInjury,
+    }));
+    const sceneTotal = Math.max(input.sceneTotalPatients ?? profiles.length, profiles.length);
+    script = buildCohortPrenotifScript(profiles, hospital, referring, sceneTotal);
+  } else {
+    script = buildPrenotifScript(
+      {
+        ageYears: caseRow.age_years as number,
+        tbsaPercent: caseRow.tbsa_percent as number,
+        mechanism: caseRow.mechanism as Mechanism,
+        additionalMechanisms: (caseRow.additional_mechanisms ?? []) as Mechanism[],
+        inhalationInjury: (caseRow.inhalation_injury ?? false) as boolean,
+      },
+      hospital,
+      referring,
+    );
+  }
 
   logger.info("prenotif_script_built", { scriptLength: script.length });
 

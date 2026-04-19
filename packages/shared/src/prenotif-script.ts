@@ -45,3 +45,49 @@ export function buildPrenotifScript(
     `Please prepare to receive. A physician will follow up directly with full clinical handoff. End of pre-notification.`,
   ].join(" ");
 }
+
+// Mass-casualty variant: a single pre-notification read aloud to one
+// receiving hospital listing every patient being routed to that hospital
+// from the same incident, with the scene total so the nurse understands
+// whether this is an isolated inflow or an MCI response (impacts surge
+// decisions — call in extra staff, open a second bay). Patients going to
+// *other* hospitals from the same incident are only referenced in
+// aggregate via sceneTotalPatients.
+export function buildCohortPrenotifScript(
+  patients: PrenotifCaseFields[],
+  h: PrenotifHospital,
+  referring: string,
+  sceneTotalPatients: number,
+): string {
+  if (patients.length === 0) {
+    throw new Error("buildCohortPrenotifScript requires at least one patient");
+  }
+  if (patients.length === 1 && sceneTotalPatients <= 1) {
+    return buildPrenotifScript(patients[0]!, h, referring);
+  }
+  const hereCount = patients.length;
+  const patientSentences = patients.map((p, i) => {
+    const extras = (p.additionalMechanisms ?? []).filter((m) => m !== p.mechanism);
+    const mechanismPhrase =
+      extras.length > 0
+        ? `${p.mechanism} mechanism with concurrent ${extras.join(" and ")}`
+        : `${p.mechanism} mechanism`;
+    const airway = p.inhalationInjury
+      ? "airway involvement suspected"
+      : "airway patent";
+    return `Patient ${i + 1}: ${p.ageYears} year old, ${p.tbsaPercent} percent total body surface area, ${mechanismPhrase}, ${airway}.`;
+  });
+  const eta = `${h.transportMinutes} minutes by ${h.transportMode}`;
+  const hereNoun = hereCount === 1 ? "1 patient" : `${hereCount} patients`;
+  const sceneLine =
+    sceneTotalPatients > hereCount
+      ? `Mass-casualty incident — ${sceneTotalPatients} total patients, ${hereCount} routed to your facility.`
+      : `Mass-casualty incident — ${sceneTotalPatients} total patients, all routed to your facility.`;
+  return [
+    `This is an automated pre-notification from ${referring} via Triaggent.`,
+    sceneLine,
+    ...patientSentences,
+    `Estimated time of arrival approximately ${eta} for all ${hereNoun}.`,
+    `Please prepare to receive ${hereNoun}. A physician will follow up directly with full clinical handoff. End of pre-notification.`,
+  ].join(" ");
+}

@@ -1434,20 +1434,131 @@ function PerPatientEditor({ patientCount, template, overrides, onChange }: PerPa
 
 // Per-patient assignment strip. Rendered below the primary recommendation
 // whenever the server returns assignments for a cohort. Each row maps a
-// patient → hospital + rank, with the clinical headline so the dispatcher
-// can confirm the right patient is going to the right center.
+// patient → hospital + rank. Also provides the "Pre-notify all destinations"
+// action: fires one Retell pre-notification call per distinct receiving
+// hospital, each narrating only the patients routed there plus the scene
+// total (MCI context drives surge decisions on the receiving side).
 function CohortAssignments({
   assignments,
+  candidates,
+  caseId,
+  apiBase,
+  clientEnv,
   allAssigned,
   distinctHospitals,
+  confirmed,
 }: {
   assignments: PatientAssignmentView[];
+  candidates: RankedCandidate[];
+  caseId: string;
+  apiBase: string;
+  clientEnv: "production" | "preview" | "development";
   allAssigned?: boolean;
   distinctHospitals?: number;
+  confirmed: boolean;
 }) {
+  type HospitalPrenotifState = "idle" | "sending" | "sent" | "error";
+  const [prenotifByHospital, setPrenotifByHospital] = useState<
+    Record<string, { state: HospitalPrenotifState; error?: string; retellCallId?: string }>
+  >({});
+  const [prenotifBusy, setPrenotifBusy] = useState(false);
+
+  // Group assigned patients by the hospital they're routed to. Unassigned
+  // rows (capacity exhausted, no candidate returned) are skipped — there's
+  // nothing to pre-notify.
+  const groups = useMemo(() => {
+    const byId = new Map<string, PatientAssignmentView[]>();
+    for (const a of assignments) {
+      if (!a.assigned || !a.hospitalId) continue;
+      const list = byId.get(a.hospitalId) ?? [];
+      list.push(a);
+      byId.set(a.hospitalId, list);
+    }
+    return Array.from(byId.entries()).map(([hospitalId, list]) => ({
+      hospitalId,
+      patients: list,
+      candidate: candidates.find((c) => c.hospitalId === hospitalId) ?? null,
+    }));
+  }, [assignments, candidates]);
+
+  const sceneTotal = assignments.length;
+
+  const sendAllPrenotifs = useCallback(async () => {
+    if (!apiBase) return;
+    setPrenotifBusy(true);
+    const initial: Record<string, { state: HospitalPrenotifState }> = {};
+    for (const g of groups) initial[g.hospitalId] = { state: "sending" };
+    setPrenotifByHospital(initial);
+
+    // Fire all calls in parallel so a slow receiving hospital doesn't
+    // block pre-notification to the rest of the cohort.
+    await Promise.all(
+      groups.map(async (g) => {
+        if (!g.candidate) {
+          setPrenotifByHospital((prev) => ({
+            ...prev,
+            [g.hospitalId]: { state: "error", error: "candidate data missing for hospital" },
+          }));
+          return;
+        }
+        try {
+          const body = {
+            caseId,
+            hospitalId: g.hospitalId,
+            hospitalName: g.candidate.name,
+            transportMinutes: g.candidate.transportMinutes,
+            transportMode: g.candidate.transportMode,
+            clientEnv,
+            patients: g.patients.map((a) => ({
+              ageYears: a.profile.ageYears,
+              tbsaPercent: a.profile.tbsaPercent,
+              mechanism: a.profile.mechanism,
+              additionalMechanisms: a.profile.additionalMechanisms ?? [],
+              inhalationInjury: a.profile.inhalationInjury ?? false,
+            })),
+            sceneTotalPatients: sceneTotal,
+          };
+          const res = await fetch(`${apiBase}/prenotify`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          const data = (await res.json()) as {
+            retellCallId?: string;
+            error?: string;
+            message?: string;
+          };
+          if (!res.ok) {
+            setPrenotifByHospital((prev) => ({
+              ...prev,
+              [g.hospitalId]: {
+                state: "error",
+                error: data.message ?? data.error ?? `HTTP ${res.status}`,
+              },
+            }));
+            return;
+          }
+          setPrenotifByHospital((prev) => ({
+            ...prev,
+            [g.hospitalId]: { state: "sent", retellCallId: data.retellCallId },
+          }));
+        } catch (err) {
+          setPrenotifByHospital((prev) => ({
+            ...prev,
+            [g.hospitalId]: { state: "error", error: err instanceof Error ? err.message : String(err) },
+          }));
+        }
+      }),
+    );
+    setPrenotifBusy(false);
+  }, [apiBase, caseId, clientEnv, groups, sceneTotal]);
+
+  const canSend = apiBase && confirmed && groups.length > 0 && !prenotifBusy;
+  const anySent = Object.values(prenotifByHospital).some((s) => s.state === "sent");
+
   return (
     <Card padding="md">
-      <div className="mb-3 flex items-baseline justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <SectionLabel>Cohort assignments</SectionLabel>
           <div className="mt-0.5 text-[12px] text-ink-500">
@@ -1458,18 +1569,40 @@ function CohortAssignments({
             {allAssigned === false ? " · capacity short — surge call required" : ""}
           </div>
         </div>
-        {allAssigned === false && (
-          <Badge tone="stop" size="sm">
-            Surge
-          </Badge>
-        )}
+        <div className="flex items-center gap-2">
+          {allAssigned === false && (
+            <Badge tone="stop" size="sm">Surge</Badge>
+          )}
+          {groups.length > 0 && (
+            <Button
+              type="button"
+              variant={anySent ? "secondary" : "emergency"}
+              size="md"
+              disabled={!canSend}
+              onClick={sendAllPrenotifs}
+              title={!confirmed ? "Confirm a plan before pre-notifying" : undefined}
+            >
+              {prenotifBusy
+                ? `Sending ${groups.length}…`
+                : anySent
+                  ? `Resend ${groups.length} pre-notification${groups.length === 1 ? "" : "s"}`
+                  : `Pre-notify all destinations (${groups.length} call${groups.length === 1 ? "" : "s"})`}
+            </Button>
+          )}
+        </div>
       </div>
+      {!confirmed && groups.length > 0 && (
+        <div className="mb-3 rounded-md border border-ink-100 bg-canvas-50 px-3 py-2 text-[12px] text-ink-500">
+          Confirm a plan on the primary card first — pre-notification calls are disabled until the physician locks in the cohort assignments.
+        </div>
+      )}
       <div className="grid gap-2">
         {assignments.map((a) => {
           const mechSuffix = a.profile.additionalMechanisms && a.profile.additionalMechanisms.length > 0
             ? ` +${a.profile.additionalMechanisms.length}`
             : "";
           const inhSuffix = a.profile.inhalationInjury ? " · inh" : "";
+          const hospStatus = a.hospitalId ? prenotifByHospital[a.hospitalId] : undefined;
           return (
             <div
               key={a.patientIndex}
@@ -1499,6 +1632,21 @@ function CohortAssignments({
                 </div>
                 {!a.assigned && (
                   <div className="mt-1 text-[11px] text-stop-700">{a.reason}</div>
+                )}
+                {hospStatus && hospStatus.state !== "idle" && (
+                  <div
+                    className={`mt-1 text-[11px] ${
+                      hospStatus.state === "sent"
+                        ? "text-go-700"
+                        : hospStatus.state === "error"
+                          ? "text-stop-700"
+                          : "text-ink-500"
+                    }`}
+                  >
+                    {hospStatus.state === "sending" && "Pre-notification in progress…"}
+                    {hospStatus.state === "sent" && "Pre-notification placed"}
+                    {hospStatus.state === "error" && `Pre-notification failed: ${hospStatus.error ?? "unknown error"}`}
+                  </div>
                 )}
               </div>
               {a.assigned ? (
@@ -1918,8 +2066,13 @@ function Results({
       {result.assignments && result.assignments.length > 1 && (
         <CohortAssignments
           assignments={result.assignments}
+          candidates={result.candidates}
+          caseId={result.caseId}
+          apiBase={apiBase}
+          clientEnv={clientEnv}
           allAssigned={result.cohortSummary?.allAssigned}
           distinctHospitals={result.cohortSummary?.distinctHospitals}
+          confirmed={Boolean(confirmedHospitalId)}
         />
       )}
 
