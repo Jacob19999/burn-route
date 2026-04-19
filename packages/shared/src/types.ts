@@ -36,54 +36,69 @@ export type Mechanism = z.infer<typeof MechanismSchema>;
 
 // Case input accepts any of the EMT-friendly location formats (ZIP/city/address/latlng).
 // The rank handler resolves to lat/lng before invoking the routing engine.
-export const CaseInputSchema = z
-  .object({
-    patientLocation: LocationInputSchema,
-    ageYears: z.number().int().nonnegative(),
-    weightKg: z.number().positive().optional(),
-    tbsaPercent: z.number().min(0).max(100),
-    // Headline mechanism — drives the one-line case summary in briefings /
-    // admin / PDFs. Still required so every case has a primary label.
-    mechanism: MechanismSchema,
-    // Zero-to-many secondary mechanisms. Rules union primary+additional so
-    // e.g. a flame burn with concurrent chemical exposure hits both branches.
-    additionalMechanisms: z.array(MechanismSchema).max(6).default([]),
-    inhalationInjury: z.boolean().default(false),
-    comorbidities: z.array(z.string()).default([]),
-    notes: z.string().max(2000).optional(),
-    // Mass-casualty support: how many patients need placement under this
-    // clinical profile. Default 1 for the common case.
-    patientCount: z.number().int().positive().max(50).default(1),
-  })
-  .superRefine((val, ctx) => {
-    if (val.additionalMechanisms.includes(val.mechanism)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["additionalMechanisms"],
-        message: "additionalMechanisms must not include the primary mechanism",
-      });
-    }
-    const dupes = val.additionalMechanisms.filter(
-      (m, i) => val.additionalMechanisms.indexOf(m) !== i,
-    );
-    if (dupes.length > 0) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["additionalMechanisms"],
-        message: "additionalMechanisms must not contain duplicates",
-      });
-    }
-  })
-  .transform((val) => {
-    // Inhalation auto-sync: if either the mechanism list or the boolean says
-    // inhalation is involved, both should agree downstream.
-    const inhalationInList =
-      val.mechanism === "inhalation" || val.additionalMechanisms.includes("inhalation");
-    return {
-      ...val,
-      inhalationInjury: val.inhalationInjury || inhalationInList,
-    };
-  });
+// Base object is exported separately so downstream handlers (e.g. /render-documents)
+// can `.extend()` with their own fields — `.extend()` only exists on ZodObject,
+// not on the ZodEffects produced by superRefine/transform below.
+export const CaseInputBaseSchema = z.object({
+  patientLocation: LocationInputSchema,
+  ageYears: z.number().int().nonnegative(),
+  weightKg: z.number().positive().optional(),
+  tbsaPercent: z.number().min(0).max(100),
+  // Headline mechanism — drives the one-line case summary in briefings /
+  // admin / PDFs. Still required so every case has a primary label.
+  mechanism: MechanismSchema,
+  // Zero-to-many secondary mechanisms. Rules union primary+additional so
+  // e.g. a flame burn with concurrent chemical exposure hits both branches.
+  additionalMechanisms: z.array(MechanismSchema).max(6).default([]),
+  inhalationInjury: z.boolean().default(false),
+  comorbidities: z.array(z.string()).default([]),
+  notes: z.string().max(2000).optional(),
+  // Mass-casualty support: how many patients need placement under this
+  // clinical profile. Default 1 for the common case.
+  patientCount: z.number().int().positive().max(50).default(1),
+});
+
+// Applies the multi-mechanism validation + inhalation auto-sync transform
+// used by every case-ingesting handler. Keeping this as a function lets
+// downstream handlers extend the base object and then re-apply the same
+// cross-field logic without duplicating it.
+export function withCaseInputValidation<
+  Shape extends z.ZodRawShape,
+  UnknownKeys extends z.UnknownKeysParam,
+  Catchall extends z.ZodTypeAny,
+>(schema: z.ZodObject<Shape, UnknownKeys, Catchall>) {
+  return schema
+    .superRefine((val, ctx) => {
+      const extras: Mechanism[] = (val.additionalMechanisms as Mechanism[] | undefined) ?? [];
+      const primary = val.mechanism as Mechanism;
+      if (extras.includes(primary)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["additionalMechanisms"],
+          message: "additionalMechanisms must not include the primary mechanism",
+        });
+      }
+      const dupes = extras.filter((m, i) => extras.indexOf(m) !== i);
+      if (dupes.length > 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["additionalMechanisms"],
+          message: "additionalMechanisms must not contain duplicates",
+        });
+      }
+    })
+    .transform((val) => {
+      const extras: Mechanism[] = (val.additionalMechanisms as Mechanism[] | undefined) ?? [];
+      const primary = val.mechanism as Mechanism;
+      const inhalationInList = primary === "inhalation" || extras.includes("inhalation");
+      return {
+        ...val,
+        inhalationInjury: val.inhalationInjury || inhalationInList,
+      };
+    });
+}
+
+export const CaseInputSchema = withCaseInputValidation(CaseInputBaseSchema);
 export type CaseInput = z.infer<typeof CaseInputSchema>;
 
 // Union of primary + additional in a stable order (primary first). Callers

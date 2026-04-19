@@ -1,7 +1,7 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { CaseInputSchema, resolveLocation, supabaseService } from "@triaggent/shared";
+import { CaseInputBaseSchema, resolveLocation, supabaseService, withCaseInputValidation } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack, classifyAbaCriteria } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry, edgeCacheProvider } from "@triaggent/capability-registry";
@@ -26,15 +26,17 @@ const engine = createRoutingEngine({
   edgeCache: edgeCacheProvider(),
 });
 
-const InputSchema = CaseInputSchema.extend({
-  caseId: z.string().uuid().optional(),
-  ensureCaseRow: z.boolean().default(true),
-  // Physician-override pins: when /render-documents is re-invoked after
-  // /confirm with a non-top pick, promote the chosen hospital to index 0
-  // so the briefing + PDF narrate the actual plan, not the ranker's #1.
-  selectedHospitalId: z.string().uuid().optional(),
-  confirmedTransportMode: z.enum(["ground", "air"]).optional(),
-});
+const InputSchema = withCaseInputValidation(
+  CaseInputBaseSchema.extend({
+    caseId: z.string().uuid().optional(),
+    ensureCaseRow: z.boolean().default(true),
+    // Physician-override pins: when /render-documents is re-invoked after
+    // /confirm with a non-top pick, promote the chosen hospital to index 0
+    // so the briefing + PDF narrate the actual plan, not the ranker's #1.
+    selectedHospitalId: z.string().uuid().optional(),
+    confirmedTransportMode: z.enum(["ground", "air"]).optional(),
+  }),
+);
 
 function bucket(kind: "voice" | "docs"): string {
   const account = process.env.AWS_ACCOUNT_ID ?? "504018231158";
