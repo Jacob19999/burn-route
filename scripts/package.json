@@ -14,6 +14,7 @@
     "setup:retell-agent": "tsx setup-retell-agent.ts",
     "update:retell-agent": "tsx update-retell-agent.ts",
     "cascade:test": "tsx trigger-test-cascade.ts",
+    "scrub:phones": "tsx scrub-phones.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -22,6 +23,7 @@
     "@triaggent/shared": "workspace:*",
     "@triaggent/voice-agents": "workspace:*",
     "csv-parse": "^5.6.0",
+    "csv-stringify": "^6.5.1",
     "dotenv": "^16.4.7",
     "zod": "^3.24.1"
   },
