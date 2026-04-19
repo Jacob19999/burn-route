@@ -50,6 +50,16 @@ export interface TransportEstimate {
   // circular — transport already depends on routing-engine for types).
   groundMiles?: number | null;
   airBreakdown?: AirBreakdown;
+  // Which routing provider produced the ground leg. "OSRM" for a real
+  // OSRM response; "Haversine" when OSRM is down/unconfigured and the
+  // caller fell back to a great-circle estimate.
+  routingSource?: "OSRM" | "Haversine";
+  // Air feasibility gates — spec §4 "reason air is not recommended". Already
+  // computed inside dualModeTransport; surfaced here so the engine can
+  // echo them into TransportBreakdown without re-running weather / HEMS
+  // checks client-side.
+  weatherGated?: boolean;
+  coverageGated?: boolean;
 }
 
 export interface TransportCalculator {

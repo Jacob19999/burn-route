@@ -1,78 +1,95 @@
-# Redeploy prompt: multi-mechanism support
+# Redeploy prompt: hospital-card spec §3.3/§4 quick-wins
 
 Paste this into any coding agent on a machine where AWS is authenticated. It
-applies the new Supabase migration and redeploys the `TriaggentApi` Lambda so
-the `/rank` endpoint and `render-documents` functions understand the new
-"primary mechanism + additional mechanisms" data model.
+redeploys the `TriaggentApi` Lambda so the `/rank` endpoint returns the
+richer `TransportBreakdown` + `capacitySource` payload that the updated
+intake cards need to render.
 
-Today the deployed Lambda bundle only knows about a single `mechanism` field —
-until it's redeployed, any intake submission that has additional mechanisms
-will silently lose them on upsert, rules that care about chemical/electrical/
-inhalation will fire only if that mechanism is primary, and the transfer PDF
-will omit the "also:" line.
+**No Supabase migration is required for this change.** Schema is untouched —
+this is a pure workspace-package rebuild. The only reason the Lambda needs
+a redeploy is that its bundle snapshots `@triaggent/shared`,
+`@triaggent/routing-engine`, and `@triaggent/transport`, all three of which
+changed shape. Until the bundle is rebuilt, `api.triaggent.com/rank` will
+keep returning the old `transportBreakdown` object (missing `routingSource`,
+`weatherGated`, `coverageGated`, `timeSavedMinutes`) and the spec §3.3 /
+§4 card elements will render in their fallback ("unknown source / no reason
+given") states.
 
 ```markdown
-# Redeploy `TriaggentApi` — multi-mechanism support
+# Redeploy `TriaggentApi` — hospital-card spec §3.3/§4 quick-wins
 
-The intake UI, admin dashboard, rules engine, LLM prompts, voice briefing
-prompt, and transfer PDF have all been updated to treat `mechanism` as a
-*primary* field and read/write an `additionalMechanisms: string[]` list on
-each case. Code is already merged on `dev` but is NOT yet running because:
+The intake cards (primary + backups) were rewritten to honor the Transport
+and Prioritization Spec §3.3 "Capacity signals" row and §4 air-feasibility
+gates. The Lambda-local rank handler (`services/api/src/handlers/rank.ts`)
+was already forward-compatible (it selects `source` from `capacity_signals`
+and spreads `capacitySource` onto each candidate), so no handler code
+changed on this pass. What changed is the shape of objects flowing through
+`@triaggent/routing-engine` + `@triaggent/transport` + `@triaggent/shared`,
+which are bundled into the Lambda.
 
-1. The dev Supabase instance needs migration `0016_cases_additional_mechanisms`
-   applied — it adds `cases.additional_mechanisms text[]` and refreshes three
-   Minnesota RPCs to return the new column.
-2. The `rank` Lambda bundle predates the schema/types change, so it doesn't
-   forward `additionalMechanisms` into Supabase and rules don't iterate over
-   the extras.
+Code is already merged on `dev` but is NOT yet running in Lambda because
+the current bundle predates:
+
+1. `TransportBreakdown.timeSavedMinutes | routingSource | weatherGated | coverageGated`
+   (new optional fields populated by the routing engine).
+2. `RankedCandidate.capacitySource` (union of `"cache" | "tinyfish" | "retell"
+   | "manual" | "stale" | "unknown"`).
+3. `dualModeTransport.estimate()` returning `routingSource`, `weatherGated`,
+   `coverageGated` alongside the existing minutes/miles fields.
+
+Vercel auto-redeploys the Next.js web app from `dev`, so the in-browser
+`/api/rank` path picks these up on its own. The Lambda path behind
+`api.triaggent.com` does not — hence this redeploy.
 
 ## What changed (verify before deploy)
 
-- `infra/supabase/migrations/0016_cases_additional_mechanisms.sql`: new column
-  `cases.additional_mechanisms text[] not null default '{}'` with a CHECK
-  constraint restricting values to the allowed mechanism literals and
-  forbidding duplicates with the primary. Drops and recreates
-  `public.mn_live_patients()`, `public.mn_past_cases()`, and
-  `public.mn_past_case_detail(uuid)` to include the new column in their
-  returns table.
-- `packages/shared/src/types.ts`: extracted `MechanismSchema`, added
-  `additionalMechanisms` (max 6) to `CaseInputSchema`, added a `superRefine`
-  that blocks duplicates between primary and additional, and a `transform`
-  that auto-flips `inhalationInjury=true` when `inhalation` appears anywhere.
-  Exposes a new `allMechanisms(input)` helper.
-- `packages/criteria-packs/burn/src/rules.ts`: chemical / electrical /
-  inhalation rules now call `allMechanisms(c).includes(...)` so the rule
-  fires whether the mechanism is primary or additional.
-- `packages/criteria-packs/burn/src/claude-reasoning.ts`: Claude payload now
-  includes `additionalMechanisms: [...]` alongside `mechanism`.
-- `packages/voice-agents/src/briefing.ts`: briefing system prompt explicitly
-  names "primary mechanism (and any additional mechanisms)".
-- `packages/routing-engine/src/engine.ts`: synthetic `ResolvedCase` built by
-  `nearest()` now includes `additionalMechanisms: []` for type consistency.
-- `services/api/src/handlers/rank.ts`: logs `additionalMechanisms` on every
-  rank request and the internal `persistCase` upsert now writes
-  `additional_mechanisms` to `public.cases`.
-- `services/documents/src/index.ts`: `ensureCaseRow` upsert writes
-  `additional_mechanisms`, and `caseForOutputs` passes `additionalMechanisms`
-  into briefing + transfer-doc generation.
-- `services/documents/src/pdf.tsx`: new `renderMechanismLine` helper renders
-  `Mechanism: <primary> (primary); also: <extra1>, <extra2>` on the transfer
-  PDF.
-- `services/documents/src/prompt.ts`: `composeTransferFields` input type now
-  picks `additionalMechanisms`.
+- `packages/shared/src/types.ts`: added optional `timeSavedMinutes`,
+  `routingSource`, `weatherGated`, `coverageGated` to `TransportBreakdown`,
+  and optional `capacitySource` to `RankedCandidate`. No runtime logic —
+  purely wider types.
+- `packages/shared/src/air-state.ts` (new): `deriveAirState(breakdown,
+  transportMode)` returns one of seven spec §4 verdicts
+  (`air_recommended`, `ground_recommended`, `air_not_feasible_weather`,
+  `air_not_feasible_coverage`, `air_not_feasible_landing_infrastructure`,
+  `air_not_worth_overhead`, `capacity_unknown_call_to_confirm`) plus a
+  human-readable reason. Consumed by the web UI; not imported by any
+  Lambda handler, but bundled transitively via the `@triaggent/shared`
+  barrel.
+- `packages/shared/src/index.ts`: re-exports `deriveAirState` +
+  `AirRecommendationState` + `AirRecommendationVerdict`.
+- `packages/shared/package.json`: adds a `./air-state` subpath export so
+  client components can deep-import without dragging the Supabase server
+  client into the browser bundle.
+- `packages/transport/src/index.ts`: `dualModeTransport.estimate()` now
+  returns `routingSource: "OSRM" | "Haversine"` (OSRM when the public
+  `/route/v1/driving` call succeeds, otherwise Haversine fallback) and
+  forwards the internally computed `weatherGated` / `coverageGated`
+  booleans.
+- `packages/routing-engine/src/index.ts`: widens `TransportEstimate` with
+  the same three optional fields.
+- `packages/routing-engine/src/engine.ts`: populates
+  `timeSavedMinutes = |groundMin - airMin|`, `routingSource`, `weatherGated`,
+  `coverageGated` on every `TransportBreakdown` emitted by `rank()`.
+- `apps/web/app/api/rank/route.ts`: extends the `capacity_signals` select
+  to include `source`, and threads it through as `capacitySource` on each
+  enriched candidate (mirrors what `services/api/src/handlers/rank.ts`
+  already does). Web-only; not in the Lambda bundle.
+- `apps/web/app/intake/IntakeForm.tsx`: primary + backup cards now render
+  the `SignalSourceRow`, always-on capacity confidence %, spec §4 air
+  caveat, `AirStateChip`, ground `routingSource` badge, and parity
+  capability badges / miles / nm on backups. Web-only.
 
-Nothing in `infra/aws/` changed — this is a Lambda code redeploy plus a
-Supabase migration, no CDK stack changes.
+Nothing in `services/api/src/`, `services/documents/src/`, or `infra/aws/`
+changed — this is strictly a workspace-package bundle refresh.
 
 Confirm the diff matches by running:
 ```bash
 git log --oneline -10 -- \
-  infra/supabase/migrations/0016_cases_additional_mechanisms.sql \
   packages/shared/src/types.ts \
-  packages/criteria-packs/burn/src/rules.ts \
-  services/api/src/handlers/rank.ts \
-  services/documents/src/index.ts
-git diff HEAD~1 -- services/api/src/handlers/rank.ts | head -60
+  packages/shared/src/air-state.ts \
+  packages/transport/src/index.ts \
+  packages/routing-engine/src/engine.ts
+git diff HEAD~1 -- packages/routing-engine/src/engine.ts | head -40
 ```
 
 ## Context
@@ -89,11 +106,11 @@ git diff HEAD~1 -- services/api/src/handlers/rank.ts | head -60
 
 ## Required env vars before deploy
 
-CDK bakes these into Lambda env at synth time. Export before `pnpm cdk deploy`
-— keep whatever Supabase target (prod `cnjltiitdpydttcplkmt` or dev
-`qpedpzlvnggikbjvgatp`) the previous deploy machine was configured for, and
-make sure you apply the migration (step 1 below) against that **same**
-Supabase project:
+CDK bakes these into Lambda env at synth time. Export before
+`pnpm cdk deploy` — keep whatever Supabase target (prod
+`cnjltiitdpydttcplkmt` or dev `qpedpzlvnggikbjvgatp`) the previous deploy
+machine was configured for. No migration is required on either project for
+this change:
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
@@ -110,21 +127,16 @@ Supabase project:
 ## Guardrails — STOP if any of these fail
 
 1. `aws sts get-caller-identity` must return `Account=504018231158`.
-2. `NEXT_PUBLIC_SUPABASE_URL` must point at the same Supabase project you
-   just ran migration `0016` against. If migration 0016 was applied to dev
-   (`qpedpzlvnggikbjvgatp`) but Lambda env points at prod
-   (`cnjltiitdpydttcplkmt`) — or vice versa — STOP, the rank upsert will
-   crash on `additional_mechanisms` column not found.
-3. `pnpm cdk diff TriaggentApi` must show ONLY Lambda code/env updates
+2. `pnpm cdk diff TriaggentApi` must show ONLY Lambda code/env updates
    (new asset hashes on the rank / capacity-refresh / render-documents
    functions). If you see `[-]` lines on S3 buckets, KMS keys, or the
    custom-domain mapping (`api.triaggent.com`), STOP and investigate.
-4. Do NOT run `cdk destroy`. Do NOT deploy `TriaggentOsrm` (EC2
+3. Do NOT run `cdk destroy`. Do NOT deploy `TriaggentOsrm` (EC2
    `i-0e3575dbf8b1ca10b` is live OSRM).
 
 ## Tasks
 
-1. **Ensure repo is current and apply the new Supabase migration:**
+1. **Ensure repo is current:**
    ```bash
    git fetch origin
    git checkout dev
@@ -132,31 +144,13 @@ Supabase project:
    pnpm install
    ```
 
-   Then apply `infra/supabase/migrations/0016_cases_additional_mechanisms.sql`
-   to the Supabase project Lambda will talk to. Easiest path: open Supabase
-   Studio → SQL editor → paste the file's contents → Run. Or via CLI:
-   ```bash
-   psql "$SUPABASE_DB_URL" -f infra/supabase/migrations/0016_cases_additional_mechanisms.sql
-   ```
-
-   Verify:
-   ```bash
-   psql "$SUPABASE_DB_URL" -c "\d+ public.cases" | grep additional_mechanisms
-   # expect: additional_mechanisms | text[] | not null | '{}'::text[]
-   psql "$SUPABASE_DB_URL" -c "select pg_get_function_result('public.mn_live_patients'::regproc);" | grep additional_mechanisms
-   # expect the return-table signature to contain: additional_mechanisms text[]
-   ```
-
-   If either grep is empty, the migration didn't apply — fix that before
-   redeploying, otherwise the Lambda upsert will 500.
-
 2. **Build the workspace so Lambda bundles pick up latest code:**
    ```bash
    pnpm -r build
    ```
-   If `@triaggent/scripts#typecheck` fails on `build-edge-cache.ts`, ignore it —
-   that's a pre-existing issue unrelated to this change and `scripts/` is not
-   bundled into any Lambda.
+   If `@triaggent/scripts#typecheck` fails on `build-edge-cache.ts`, ignore
+   it — that's a pre-existing issue unrelated to this change and
+   `scripts/` is not bundled into any Lambda.
 
 3. **Diff the stack:**
    ```bash
@@ -164,11 +158,11 @@ Supabase project:
    pnpm install
    pnpm cdk diff TriaggentApi
    ```
-   Paste the diff output back. Expect Lambda asset-hash updates on the rank
-   function at minimum. `capacity-refresh` and `render-documents` will also
-   get new asset hashes because they share the same workspace packages
-   (`@triaggent/shared`, `@triaggent/criteria-pack-burn`,
-   `@triaggent/routing-engine`) — that's fine and expected.
+   Paste the diff output back. Expect Lambda asset-hash updates on the
+   rank function at minimum. `capacity-refresh` and `render-documents`
+   will also get new asset hashes because they share the same workspace
+   packages (`@triaggent/shared`, `@triaggent/routing-engine`,
+   `@triaggent/transport`) — that's fine and expected.
 
 4. **Deploy:**
    ```bash
@@ -181,7 +175,7 @@ Supabase project:
    # expect: {"status":"ok",...}
    ```
 
-6. **Smoke test — multi-mechanism rank round-trips:**
+6. **Smoke test — breakdown now carries routingSource + gate flags:**
    ```bash
    curl -sS -X POST https://api.triaggent.com/rank \
      -H "content-type: application/json" \
@@ -190,70 +184,67 @@ Supabase project:
        "ageYears": 34,
        "tbsaPercent": 22,
        "mechanism": "flame",
-       "additionalMechanisms": ["chemical", "inhalation"],
+       "additionalMechanisms": [],
        "inhalationInjury": false,
        "comorbidities": [],
        "patientCount": 1
-     }' | jq '{tags: .requiredTags, candidates: (.candidates | map({name, transportMinutes, transportMode}) | .[0:2])}'
+     }' | jq '.candidates[0] | {
+       name,
+       transportMinutes,
+       transportMode,
+       capacitySource,
+       routingSource: .transportBreakdown.routingSource,
+       weatherGated: .transportBreakdown.weatherGated,
+       coverageGated: .transportBreakdown.coverageGated,
+       timeSavedMinutes: .transportBreakdown.timeSavedMinutes
+     }'
    ```
 
-   The response MUST:
-   - include `"chemical_burn"`, `"inhalation_injury"`, and `"burn_center"` in
-     `requiredTags` — the rules engine is now iterating over primary **and**
-     additional mechanisms (even though this payload sent `inhalationInjury:
-     false`, the Zod transform flips it to `true` because `"inhalation"`
-     appears in `additionalMechanisms`).
-   - return at least one candidate in `candidates` (routing unchanged).
+   The response MUST include:
+   - `capacitySource`: one of `"cache" | "tinyfish" | "retell" | "manual"
+     | "stale"` when a live signal exists, otherwise omitted / `null`.
+   - `transportBreakdown.routingSource`: `"OSRM"` if the EC2 OSRM host is
+     healthy, `"Haversine"` if OSRM was unreachable and the engine fell
+     back to great-circle. If you see neither, the bundle is stale —
+     re-run `pnpm -r build && cdk deploy`.
+   - `transportBreakdown.weatherGated` and `coverageGated`: booleans (can
+     be `false` for most cases in good weather within HEMS coverage; the
+     field just needs to exist).
+   - `transportBreakdown.timeSavedMinutes`: non-negative number.
 
-   Then confirm the case was persisted with its extras:
-   ```bash
-   psql "$SUPABASE_DB_URL" -c "
-     select id, mechanism, additional_mechanisms, inhalation_injury
-     from public.cases
-     order by created_at desc
-     limit 1;
-   "
-   # expect: mechanism=flame, additional_mechanisms={chemical,inhalation}, inhalation_injury=t
-   ```
+   If any of the four breakdown fields come back `undefined`, the Lambda
+   bundle is still on the pre-change workspace — force another build and
+   redeploy.
 
-   If `additional_mechanisms` comes back `{}` even though the request sent
-   a non-empty array, the Lambda bundle is stale — re-run `pnpm -r build &&
-   cdk deploy` to force a new asset hash.
-
-7. **Smoke test — render-documents picks up extras:**
-   The transfer PDF now renders
-   `Mechanism: flame (primary); also: chemical, inhalation` whenever extras
-   are present. Trigger a render for the case you just created via whichever
-   flow normally calls `/render-documents` (admin "generate transfer doc"
-   button or direct curl — endpoint is the same Lambda stack), download the
-   PDF, and verify the mechanism line lists the extras.
-
-8. **Verify in the UI** (Vercel auto-deploys from `dev`, no action needed):
+7. **Verify in the UI** (Vercel auto-deploys from `dev`, no action needed):
    - Go to the dev preview URL for the `dev` branch.
-   - Submit: ZIP `55102`, age `34`, TBSA `22`, primary mechanism `flame`,
-     toggle `chemical` and `inhalation` as additional mechanisms.
-   - On the results page, open the admin dashboard → Active cases. The
-     mechanism column should show `flame +2`, and hovering reveals
-     `flame, chemical, inhalation`.
-   - Open the Minnesota tab → click the patient's pin on the map. Popup
-     should show `Mechanism: flame +2`.
+   - Submit: ZIP `55102`, age `34`, TBSA `22`, primary mechanism `flame`.
+   - On the results page, the primary card should show:
+     - A "Source: OSRM" (or "Source: Haversine") badge on the ground
+       transport stat.
+     - A capacity row with an explicit signal source label ("Cache (<30
+       min)", "TinyFish scrape", "Retell call-back", "Call to confirm",
+       etc.) and an always-on confidence %.
+     - An air-state chip above the banner with a verdict from
+       `deriveAirState` (e.g. "Air recommended — saves 24 min" or
+       "Ground recommended — air does not save enough time").
+     - The spec §4 caveat ("Air transport is a modeled accessibility
+       scenario…") directly under the air transport stat.
+   - Each backup card should show capability badges (ABA, pediatric,
+     helipad where applicable), ground miles + air nm, and a single
+     §4 caveat above the backup list (not per-card).
 
 ## Deliverables
 
 Report back with:
 - `aws sts get-caller-identity` output
-- Output of the two `psql ... | grep additional_mechanisms` verifications
-  from step 1
 - `pnpm cdk diff TriaggentApi` output
 - `pnpm cdk deploy TriaggentApi` summary (stack outputs + asset hashes)
-- Raw JSON returned from step 6's curl, so we can eyeball that
-  `requiredTags` includes `chemical_burn` + `inhalation_injury`
-- The `psql` row confirming `additional_mechanisms={chemical,inhalation}`
-  persisted
-- Screenshot of the transfer PDF's mechanism line (step 7) and the admin
-  `flame +2` badge (step 8)
+- Raw JSON returned from step 6's curl, so we can eyeball that the four
+  new `transportBreakdown` fields + `capacitySource` are populated
+- Screenshots of the primary + one backup card showing the new "Source:
+  OSRM" badge, signal-source row, and air-state chip (step 7)
 ```
 
 That's everything the other agent needs — AWS creds on the target machine,
-repo on `dev`, Supabase credentials exported, and migration 0016 applied
-against the same Supabase project the Lambda env points at.
+repo on `dev`, Supabase credentials exported. No migration step this time.

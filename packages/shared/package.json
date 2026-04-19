@@ -13,6 +13,7 @@
     "./edge-cache.json": "./src/edge-cache.json",
     "./zip-centroids.json": "./src/zip-centroids.json",
     "./geocode": "./src/geocode.ts",
+    "./air-state": "./src/air-state.ts",
     "./split-zips.json": "./src/split-zips.json"
   },
   "scripts": {

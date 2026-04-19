@@ -38,12 +38,14 @@ export function dualModeTransport(config: DualModeConfig = {}): TransportCalcula
       // Ground via OSRM (null if OSRM unavailable — signals D-tier fallback upstream)
       let groundMinutes: number | null = null;
       let groundMiles: number | null = null;
+      let routingSource: "OSRM" | "Haversine" | undefined;
       if (osrmBaseUrl) {
         try {
           const ground = await osrmRoute(osrmBaseUrl, from, to);
           if (ground) {
             groundMinutes = Math.round(ground.durationSec / 60);
             groundMiles = Math.round((ground.distanceMeters / METERS_PER_MILE) * 10) / 10;
+            routingSource = "OSRM";
           }
         } catch {
           // Network error on OSRM — treat as unavailable rather than fail the rank.
@@ -90,6 +92,9 @@ export function dualModeTransport(config: DualModeConfig = {}): TransportCalcula
         recommendedMode,
         timeSavedMinutes,
         groundMiles,
+        routingSource,
+        weatherGated,
+        coverageGated,
         airBreakdown: {
           distanceNm: Math.round(air.distanceNm * 10) / 10,
           cruiseMinutes: Math.round(air.cruiseMinutes),

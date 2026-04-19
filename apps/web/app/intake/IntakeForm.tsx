@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo, useEffect, useRef, type FormEvent, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { resolveZip, splitZipEntry, type SplitZipOption } from "@triaggent/shared/geocode";
+import { deriveAirState } from "@triaggent/shared/air-state";
 import { MnTransferModal } from "./MnTransferModal";
 import {
   Card,
@@ -54,6 +55,11 @@ interface TransportBreakdown {
   landingMin: number;
   handoffMin: number;
   cruiseKnots: number;
+  // Spec-alignment fields (see @triaggent/shared TransportBreakdown).
+  timeSavedMinutes?: number;
+  routingSource?: "OSRM" | "Haversine";
+  weatherGated?: boolean;
+  coverageGated?: boolean;
 }
 
 interface RankedCandidate {
@@ -129,6 +135,68 @@ const COMORBIDITIES: Array<{ value: string; label: string }> = [
   { value: "pregnancy", label: "Pregnancy" },
   { value: "anticoagulation", label: "Anticoagulation" },
 ];
+
+// Spec §3.3 "Capacity source" — raw `capacity_signals.source` value from
+// the cascade (cache → TinyFish → Retell → manual) mapped to the
+// dispatcher-facing label. "unknown" means no signal row was available
+// and the card should say "call to confirm".
+const SIGNAL_SOURCE_LABEL: Record<string, string> = {
+  cache: "Cache (< 30 min)",
+  tinyfish: "TinyFish scrape",
+  retell: "Retell call-back",
+  manual: "Manual entry",
+  stale: "Stale signal",
+  unknown: "Call to confirm",
+};
+
+// Spec §4 required caveat — must appear anywhere air minutes are shown.
+// Stored as a constant so primary + backup list render the exact same
+// text and a single edit keeps them in sync.
+const AIR_MODE_CAVEAT =
+  "Air transport is a modeled accessibility scenario. It does not guarantee aircraft availability, dispatch approval, weather acceptance, crew availability, or receiving-center acceptance.";
+
+// Dispatcher-facing labels for the 7 spec §4 recommendation states.
+const AIR_STATE_LABEL: Record<string, string> = {
+  air_recommended: "Air recommended",
+  ground_recommended: "Ground recommended",
+  air_not_feasible_weather: "Air blocked — weather",
+  air_not_feasible_coverage: "Air blocked — HEMS coverage",
+  air_not_feasible_landing_infrastructure: "Air blocked — landing",
+  air_not_worth_overhead: "Air not worth overhead",
+  capacity_unknown_call_to_confirm: "Capacity unknown — call",
+};
+
+const SIGNAL_SOURCE_UNKNOWN = "Call to confirm";
+
+function signalSourceLabel(source: string | undefined | null): string {
+  if (!source) return SIGNAL_SOURCE_UNKNOWN;
+  return SIGNAL_SOURCE_LABEL[source] ?? SIGNAL_SOURCE_UNKNOWN;
+}
+
+// Cosmetic capability chips on both primary and backup cards. Driven by
+// the reasoning blob the ranker produces server-side — real matching
+// happens in the routing engine, this is display-only. Pure function so
+// BackupCard can call it too without re-inventing the regex.
+function derivedCapabilities(
+  c: RankedCandidate,
+): Array<{ label: string; tone: "go" | "info" | "neutral" }> {
+  const out: Array<{ label: string; tone: "go" | "info" | "neutral" }> = [];
+  const r = (c.reasoning || "").toLowerCase();
+  if (r.includes("aba-verified") || r.includes("aba verified") || r.includes("aba")) {
+    out.push({ label: "ABA verified", tone: "go" });
+  }
+  if (r.includes("pediatric")) {
+    out.push({ label: "Pediatric capable", tone: "info" });
+  }
+  if (r.includes("hems")) {
+    out.push({ label: "Helipad on-site", tone: "info" });
+  }
+  const accepting =
+    c.capacityAvailable === "available" ||
+    (typeof c.bedsAvailable === "number" && c.bedsSufficient !== false);
+  if (accepting) out.push({ label: "Accepting transfers", tone: "go" });
+  return out;
+}
 
 // US states + DC. Used for the address-mode state dropdown. Values are
 // 2-letter USPS codes so downstream geocoding (address-to-coords API)
@@ -1500,6 +1568,11 @@ function Results({
             <SectionLabel>Backup options</SectionLabel>
             <span className="text-[11px] text-ink-400">{backups.length} more ranked</span>
           </div>
+          {/* Spec §4 required caveat, rendered once for the whole backup
+              list so each compact card stays readable. */}
+          {backups.some((b) => (b.transportBreakdown?.airMinutes ?? null) !== null || b.transportMode === "air") && (
+            <AirModeCaveat className="-mt-1" />
+          )}
           {backups.map((c, i) => (
             <BackupCard
               key={c.hospitalId}
@@ -1606,25 +1679,7 @@ function PrimaryRecommendation({
   const pdfUrl = docs?.pdf?.presignedUrl;
   const voiceUrl = docs?.voice?.presignedUrl;
 
-  // Quick capability flags from the reasoning blob + existing fields. These
-  // are cosmetic only — real matching happens server-side in the routing
-  // engine. Regex keeps us decoupled from an enum that might churn.
-  const capabilities = useMemo(() => {
-    const out: Array<{ label: string; tone: "go" | "info" | "neutral" }> = [];
-    const r = (c.reasoning || "").toLowerCase();
-    if (r.includes("aba-verified") || r.includes("aba verified") || r.includes("aba")) {
-      out.push({ label: "ABA verified", tone: "go" });
-    }
-    if (r.includes("pediatric")) {
-      out.push({ label: "Pediatric capable", tone: "info" });
-    }
-    if (r.includes("hems")) {
-      out.push({ label: "Helipad on-site", tone: "info" });
-    }
-    const accepting = c.capacityAvailable === "available" || (typeof c.bedsAvailable === "number" && c.bedsSufficient !== false);
-    if (accepting) out.push({ label: "Accepting transfers", tone: "go" });
-    return out;
-  }, [c]);
+  const capabilities = useMemo(() => derivedCapabilities(c), [c]);
 
   const displayedMinutes = mode === "air" ? airMinutes : groundMinutes;
 
@@ -1687,6 +1742,14 @@ function PrimaryRecommendation({
         <CapacityStat candidate={c} patientCount={patientCount} />
         <CapabilityScoreStat score={c.capabilityScore} />
       </div>
+
+      {/* Spec §4 state chip + required air caveat. Only render the caveat
+          when air minutes are available or when the ranker blocked air —
+          keeps the card quiet when air is simply irrelevant. */}
+      <AirStateChip breakdown={bd} transportMode={c.transportMode} />
+      {(airMinutes !== null || airKnownUnavailable) && (
+        <AirModeCaveat className="mt-2" />
+      )}
 
       {/* Voice briefing + actions */}
       <div className="mt-6 grid gap-4 border-t border-ink-100 pt-5 lg:grid-cols-[1fr_auto] lg:items-center">
@@ -1902,6 +1965,28 @@ function TransportStat({
           {sub}
         </span>
       )}
+      {/* Spec §3.4 "routing source" line — made visible on the card so the
+          dispatcher can see whether the ground number came from a live
+          OSRM response or a haversine fallback. Air hides this: the HEMS
+          model is always the same great-circle calc. */}
+      {mode === "ground" && breakdown?.routingSource && (
+        <span
+          className={`text-[10px] font-bold uppercase tracking-eyebrow ${
+            breakdown.routingSource === "OSRM"
+              ? recommended
+                ? "text-emergency-600/80"
+                : "text-ink-500"
+              : "text-warn-700"
+          }`}
+          title={
+            breakdown.routingSource === "OSRM"
+              ? "Routed live via OSRM"
+              : "OSRM unreachable — great-circle haversine fallback"
+          }
+        >
+          Source: {breakdown.routingSource}
+        </span>
+      )}
       <TransportBreakdownTooltip
         mode={mode}
         minutes={minutes}
@@ -2039,14 +2124,18 @@ function BreakdownRow({
 }
 
 function CapacityStat({ candidate: c, patientCount }: { candidate: RankedCandidate; patientCount: number }) {
-  // Mirrors the old CapacityBadge logic but renders as a Stat-style block
-  // so it aligns visually with the transport stats in the primary card.
+  // Confidence % and signal-source label are rendered for every state per
+  // spec §3.3 — even "full" / "unknown" payloads still have a source
+  // (typically "stale" or "unknown") that dispatchers want to see.
+  const confidencePct = Math.round((c.capacityConfidence ?? 0) * 100);
+  const sourceLabel = signalSourceLabel(c.capacitySource);
   if (c.capacityCallState === "calling") {
     return (
       <div className="flex flex-col gap-1">
         <div className="text-[11px] font-bold uppercase tracking-eyebrow text-warn-700">Capacity</div>
         <div className="font-display text-[18px] font-semibold text-warn-700">Calling…</div>
         <span className="text-[11px] text-warn-700">via Retell AI</span>
+        <SignalSourceRow source="Retell call-back" confidencePct={confidencePct} tone="warn" />
       </div>
     );
   }
@@ -2066,6 +2155,7 @@ function CapacityStat({ candidate: c, patientCount }: { candidate: RankedCandida
         <span className={`text-[11px] ${sufficient ? "text-go-700" : "text-stop-700"}`}>
           {sufficient ? (patientCount > 1 ? `${patientCount} needed` : "available") : `${patientCount} needed — short`}
         </span>
+        <SignalSourceRow source={sourceLabel} confidencePct={confidencePct} tone={sufficient ? "go" : "stop"} />
       </div>
     );
   }
@@ -2073,8 +2163,9 @@ function CapacityStat({ candidate: c, patientCount }: { candidate: RankedCandida
     return (
       <div className="flex flex-col gap-1">
         <div className="text-[11px] font-bold uppercase tracking-eyebrow text-go-700">Confidence</div>
-        <Stat value={Math.round((c.capacityConfidence ?? 0) * 100)} unit="%" tone="go" />
+        <Stat value={confidencePct} unit="%" tone="go" />
         <span className="text-[11px] text-go-700">beds available</span>
+        <SignalSourceRow source={sourceLabel} tone="go" />
       </div>
     );
   }
@@ -2083,6 +2174,7 @@ function CapacityStat({ candidate: c, patientCount }: { candidate: RankedCandida
       <div className="flex flex-col gap-1">
         <div className="text-[11px] font-bold uppercase tracking-eyebrow text-stop-700">Capacity</div>
         <div className="font-display text-[18px] font-semibold text-stop-700">No beds</div>
+        <SignalSourceRow source={sourceLabel} confidencePct={confidencePct} tone="stop" />
       </div>
     );
   }
@@ -2091,6 +2183,7 @@ function CapacityStat({ candidate: c, patientCount }: { candidate: RankedCandida
       <div className="text-[11px] font-bold uppercase tracking-eyebrow text-warn-700">Capacity</div>
       <div className="font-display text-[18px] font-semibold text-warn-700">Confirm</div>
       <span className="text-[11px] text-warn-700">call to confirm</span>
+      <SignalSourceRow source={sourceLabel} confidencePct={confidencePct} tone="warn" />
     </div>
   );
 }
@@ -2102,6 +2195,76 @@ function CapabilityScoreStat({ score }: { score: number }) {
       <Stat value={score} />
       <span className="text-[11px] text-ink-400">ABA + capability</span>
     </div>
+  );
+}
+
+// Spec §3.3 — dispatcher needs to see where a capacity signal came from
+// (State dashboard API / TinyFish / Retell / Cache). Tiny two-line block
+// slotted at the bottom of any capacity cell; tone matches the parent.
+function SignalSourceRow({
+  source,
+  confidencePct,
+  tone,
+}: {
+  source: string;
+  confidencePct?: number;
+  tone: "go" | "warn" | "stop";
+}) {
+  const toneClass =
+    tone === "go" ? "text-go-700/80" : tone === "stop" ? "text-stop-700/80" : "text-warn-700/80";
+  return (
+    <div className={`mt-1 border-t border-ink-100/60 pt-1 text-[10px] leading-tight ${toneClass}`}>
+      <div>
+        <span className="font-semibold uppercase tracking-eyebrow">Signal:</span> {source}
+      </div>
+      {typeof confidencePct === "number" && (
+        <div>
+          <span className="font-semibold uppercase tracking-eyebrow">Confidence:</span>{" "}
+          <span className="tabular-nums">{confidencePct}%</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Spec §4 "Output States" chip — tells the dispatcher why the ranker
+// picked (or rejected) air without making them read the reasoning blob.
+function AirStateChip({
+  breakdown,
+  transportMode,
+}: {
+  breakdown: TransportBreakdown | undefined;
+  transportMode: "ground" | "air";
+}) {
+  const { state, reason } = deriveAirState(breakdown, transportMode);
+  const label = AIR_STATE_LABEL[state] ?? state;
+  // Color follows intent: green for ground/adequate, emergency red when
+  // air is the pick, warn-amber for the four "blocked" / "not worth"
+  // states so the eye scans them as action-required.
+  const tone =
+    state === "air_recommended"
+      ? "bg-emergency-50 text-emergency-800 border-emergency-200"
+      : state === "ground_recommended"
+        ? "bg-go-50/70 text-go-800 border-go-200"
+        : "bg-warn-50 text-warn-800 border-warn-200";
+  return (
+    <div className={`mt-4 rounded-lg border px-3 py-2 text-[12px] ${tone}`}>
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="text-[10px] font-bold uppercase tracking-eyebrow">Mode state</span>
+        <span className="font-semibold">{label}</span>
+      </div>
+      <p className="mt-0.5 leading-snug">{reason}</p>
+    </div>
+  );
+}
+
+// Spec §4 required caveat. Compact footnote variant used under the air
+// transport stat or above the backup list.
+function AirModeCaveat({ className = "" }: { className?: string }) {
+  return (
+    <p className={`text-[11px] leading-relaxed text-ink-500 ${className}`}>
+      <span className="font-semibold text-ink-600">Air transport caveat:</span> {AIR_MODE_CAVEAT}
+    </p>
   );
 }
 
@@ -2206,6 +2369,19 @@ function BackupCard({
   const displayedMinutes = mode === "air" ? airMinutes : groundMinutes;
   const groundKnownUnavailable = bd !== undefined && bd.groundMinutes === null;
   const airKnownUnavailable = bd !== undefined && bd.airMinutes === null;
+  const capabilities = derivedCapabilities(c);
+  const groundMiles = bd?.groundMiles ?? null;
+  const airDistanceNm = bd?.airDistanceNm ?? null;
+  const displayedSub =
+    mode === "air"
+      ? typeof airDistanceNm === "number"
+        ? `${airDistanceNm} nm`
+        : null
+      : typeof groundMiles === "number"
+        ? `${groundMiles} mi`
+        : null;
+  const confidencePct = Math.round((c.capacityConfidence ?? 0) * 100);
+  const signal = signalSourceLabel(c.capacitySource);
 
   return (
     <Card
@@ -2239,6 +2415,33 @@ function BackupCard({
                   Plan confirmed
                 </Badge>
               )}
+            </div>
+            {/* Spec §3.3 parity — expose the same capability chips the
+                primary card shows, so backups aren't mystery options. */}
+            {capabilities.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {capabilities.map((cap) => (
+                  <Badge key={cap.label} tone={cap.tone} size="sm">
+                    {cap.label}
+                  </Badge>
+                ))}
+              </div>
+            )}
+            {/* Ground miles / air nm + routing source on a micro-row. */}
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-ink-500">
+              {displayedSub && <span className="tabular-nums">{displayedSub}</span>}
+              {mode === "ground" && bd?.routingSource && (
+                <span className="font-semibold uppercase tracking-eyebrow">
+                  {bd.routingSource}
+                </span>
+              )}
+              <span>
+                <span className="font-semibold uppercase tracking-eyebrow">Signal:</span> {signal}
+              </span>
+              <span className="tabular-nums">
+                <span className="font-semibold uppercase tracking-eyebrow">Confidence:</span>{" "}
+                {confidencePct}%
+              </span>
             </div>
           </div>
         </div>

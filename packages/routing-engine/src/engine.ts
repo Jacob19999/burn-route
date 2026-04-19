@@ -126,6 +126,10 @@ export function createRoutingEngine<TCase extends CaseInput = CaseInput>(
             landingMin: estimate.airBreakdown?.landingMin ?? 6,
             handoffMin: estimate.airBreakdown?.handoffMin ?? 8,
             cruiseKnots: estimate.airBreakdown?.cruiseKnots ?? 135,
+            timeSavedMinutes: estimate.timeSavedMinutes,
+            routingSource: estimate.routingSource,
+            weatherGated: estimate.weatherGated,
+            coverageGated: estimate.coverageGated,
           }
         : undefined,
     }));

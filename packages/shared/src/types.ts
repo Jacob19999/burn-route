@@ -135,6 +135,19 @@ export interface TransportBreakdown {
   landingMin: number;
   handoffMin: number;
   cruiseKnots: number;
+  // Time saved (min) picking the recommended mode over the alternate. Lets
+  // the UI render Spec §4 gate ("air_time_saved_minutes >= 20") without
+  // recomputing the delta. 0 when only one mode is reachable.
+  timeSavedMinutes?: number;
+  // Routing provider that produced the ground leg. Drives the "Source: OSRM"
+  // badge the spec §3.4 requires. Haversine is the fallback when OSRM is
+  // down/unconfigured and groundMiles is estimated great-circle.
+  routingSource?: "OSRM" | "Haversine";
+  // Air feasibility gates as computed by dualModeTransport. Surfaced here so
+  // the card can render the spec §4 "reason air is not recommended" line
+  // without re-running the weather / HEMS-coverage check.
+  weatherGated?: boolean;
+  coverageGated?: boolean;
 }
 
 export interface RankedCandidate {
@@ -152,6 +165,10 @@ export interface RankedCandidate {
   // only and Tier-D edge-cached payloads omit this; the UI falls back to
   // transportMinutes + transportMode when absent.
   transportBreakdown?: TransportBreakdown;
+  // Most recent capacity_signals.source for this hospital — drives the
+  // "Signal source" row spec §3.3 requires. "unknown" when no signal row
+  // exists (UI renders "call to confirm").
+  capacitySource?: "cache" | "tinyfish" | "retell" | "manual" | "stale" | "unknown";
 }
 
 // ABA referral-criteria verdict for the case. "Met" means at least one

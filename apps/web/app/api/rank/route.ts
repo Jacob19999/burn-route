@@ -63,11 +63,15 @@ export async function POST(req: Request) {
     // Enrich with fresh capacity_signals + bed-sufficiency for the cohort size.
     const ids = recommendation.candidates.map((c) => c.hospitalId);
     const patientCount = parsed.data.patientCount;
-    let caps = new Map<string, { available: string; confidence: number; bedsAvailable: number | null }>();
+    type CapSource = "cache" | "tinyfish" | "retell" | "manual" | "stale";
+    let caps = new Map<
+      string,
+      { available: string; confidence: number; bedsAvailable: number | null; source: CapSource }
+    >();
     if (ids.length) {
       const { data } = await supabaseService()
         .from("capacity_signals")
-        .select("hospital_id, available, confidence, beds_available, expires_at, observed_at")
+        .select("hospital_id, available, confidence, beds_available, source, expires_at, observed_at")
         .in("hospital_id", ids)
         .gt("expires_at", new Date().toISOString())
         .order("observed_at", { ascending: false });
@@ -77,6 +81,7 @@ export async function POST(req: Request) {
           available: row.available as string,
           confidence: Number(row.confidence ?? 0),
           bedsAvailable: row.beds_available == null ? null : Number(row.beds_available),
+          source: ((row.source as string) ?? "cache") as CapSource,
         });
       }
     }
@@ -91,6 +96,10 @@ export async function POST(req: Request) {
         bedsAvailable: beds,
         bedsSufficient,
         callToConfirm: !hit || bedsSufficient === false,
+        // Spec §3.3 "Capacity source" — "State dashboard API", "TinyFish
+        // scrape", "Retell call-back", "Cache" etc. Surfaced raw here; the
+        // UI maps to a human label.
+        capacitySource: hit?.source ?? "unknown",
       };
     });
     const top3Beds = enriched.slice(0, 3).reduce((sum, c) => sum + (c.bedsAvailable ?? 0), 0);
