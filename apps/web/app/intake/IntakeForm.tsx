@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useMemo, useEffect, useRef, type FormEvent } from "react";
 import dynamic from "next/dynamic";
+import { splitZipEntry, type SplitZipOption } from "@triaggent/shared/geocode";
 
 const RouteMap = dynamic(() => import("./RouteMap").then((m) => m.RouteMap), {
   ssr: false,
@@ -53,9 +54,21 @@ const COMORBIDITIES: Array<{ value: string; label: string }> = [
 export function IntakeForm() {
   const [mode, setMode] = useState<LocationMode>("zip");
   const [zip, setZip] = useState("");
+  const [splitZipChoice, setSplitZipChoice] = useState<SplitZipOption | null>(null);
   const [city, setCity] = useState("");
   const [stateCode, setStateCode] = useState("");
   const [address, setAddress] = useState("");
+
+  // Detect ZIPs that straddle water (e.g. 49950 — Copper Harbor mainland +
+  // Isle Royale). Centroid geocoding collapses them to one point; without
+  // disambiguation an island patient would get a drivable ground route.
+  const splitZip = useMemo(() => {
+    if (mode !== "zip" || zip.length !== 5) return null;
+    return splitZipEntry(zip);
+  }, [mode, zip]);
+  useEffect(() => {
+    setSplitZipChoice(null);
+  }, [zip, mode]);
 
   const [patientCount, setPatientCount] = useState("1");
   const [age, setAge] = useState("");
@@ -80,7 +93,14 @@ export function IntakeForm() {
   const pollStopRef = useRef<{ stop: boolean } | null>(null);
 
   function patientLocationPayload() {
-    if (mode === "zip") return { zip };
+    if (mode === "zip") {
+      // Split-ZIP disambiguation: submit the chosen option's coords directly
+      // so the server never sees an ambiguous {zip}.
+      if (splitZip && splitZipChoice) {
+        return { lat: splitZipChoice.lat, lng: splitZipChoice.lng };
+      }
+      return { zip };
+    }
     if (mode === "city") return { city, state: stateCode.toUpperCase() };
     return { address };
   }
@@ -152,7 +172,7 @@ export function IntakeForm() {
   }, [mode, zip, city, stateCode, address]);
 
   const canSubmit = Boolean(
-    (mode === "zip" ? zip : mode === "city" ? city && stateCode : address) &&
+    (mode === "zip" ? zip && (!splitZip || splitZipChoice) : mode === "city" ? city && stateCode : address) &&
     age && tbsa &&
     !loading,
   );
@@ -273,26 +293,62 @@ export function IntakeForm() {
             onChange={(v) => setMode(v as LocationMode)}
           />
           {mode === "zip" && (
-            <div className="flex gap-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]{5}"
-                maxLength={5}
-                required
-                autoFocus
-                placeholder="e.g. 59101"
-                value={zip}
-                onChange={(e) => setZip(e.target.value)}
-                className="input min-h-[44px] flex-1 text-base"
-              />
-              <button
-                type="button"
-                onClick={useMyLocation}
-                className="min-h-[44px] rounded-md border border-slate-200 px-3 text-xs text-burn-700 hover:bg-slate-50"
-              >
-                use my location
-              </button>
+            <div className="grid gap-2">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]{5}"
+                  maxLength={5}
+                  required
+                  autoFocus
+                  placeholder="e.g. 59101"
+                  value={zip}
+                  onChange={(e) => setZip(e.target.value)}
+                  className="input min-h-[44px] flex-1 text-base"
+                />
+                <button
+                  type="button"
+                  onClick={useMyLocation}
+                  className="min-h-[44px] rounded-md border border-slate-200 px-3 text-xs text-burn-700 hover:bg-slate-50"
+                >
+                  use my location
+                </button>
+              </div>
+              {splitZip && (
+                <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
+                  <div className="font-semibold text-amber-900">
+                    ZIP {zip} spans water — confirm location
+                  </div>
+                  <div className="mt-1 text-xs text-amber-800">
+                    {splitZip.note ?? splitZip.label}
+                  </div>
+                  <div className="mt-2 grid gap-1.5">
+                    {splitZip.options.map((opt) => {
+                      const checked = splitZipChoice?.id === opt.id;
+                      return (
+                        <label
+                          key={opt.id}
+                          className={`flex min-h-[40px] cursor-pointer items-center gap-2 rounded border px-2 py-1.5 text-sm transition ${
+                            checked
+                              ? "border-burn-400 bg-white text-burn-900"
+                              : "border-amber-200 bg-white/70 text-slate-700 hover:bg-white"
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="split-zip-choice"
+                            checked={checked}
+                            onChange={() => setSplitZipChoice(opt)}
+                            className="h-4 w-4 text-burn-500 focus:ring-burn-500"
+                          />
+                          <span className="font-medium">{opt.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
           {mode === "city" && (

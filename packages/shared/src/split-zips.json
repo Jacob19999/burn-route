@@ -1,0 +1,20 @@
+{
+  "49950": {
+    "label": "Keweenaw County, MI",
+    "note": "ZIP spans mainland Copper Harbor and Isle Royale — ground route from the island is impossible (45 mi of Lake Superior).",
+    "options": [
+      {
+        "id": "mainland",
+        "label": "Copper Harbor (mainland)",
+        "lat": 47.4681,
+        "lng": -87.8864
+      },
+      {
+        "id": "isle_royale",
+        "label": "Isle Royale (island)",
+        "lat": 47.9959,
+        "lng": -88.9094
+      }
+    ]
+  }
+}

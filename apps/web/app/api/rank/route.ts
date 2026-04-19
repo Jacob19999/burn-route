@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { CaseInputSchema, supabaseService, resolveLocation } from "@triaggent/shared";
+import { CaseInputSchema, supabaseService, resolveLocation, splitZipEntry } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
@@ -28,6 +28,19 @@ export async function POST(req: Request) {
   const parsed = CaseInputSchema.safeParse(payload);
   if (!parsed.success) {
     return NextResponse.json({ error: "validation failed", details: parsed.error.flatten() }, { status: 422 });
+  }
+
+  const loc = parsed.data.patientLocation;
+  if ("zip" in loc && !("lat" in loc)) {
+    const split = splitZipEntry(loc.zip);
+    if (split) {
+      return NextResponse.json({
+        error: "ambiguous ZIP — disambiguation required",
+        needsDisambiguation: true,
+        zip: loc.zip,
+        splitZip: split,
+      }, { status: 422 });
+    }
   }
 
   const resolved = await resolveLocation(parsed.data.patientLocation);

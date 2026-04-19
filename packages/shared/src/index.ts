@@ -4,6 +4,7 @@ export { supabaseAnon, supabaseService } from "./supabase.js";
 export {
   resolveLocation,
   resolveZip,
+  splitZipEntry,
   LocationInputSchema,
   LatLngInputSchema,
   ZipInputSchema,
@@ -11,4 +12,6 @@ export {
   AddressInputSchema,
   type LocationInput,
   type ResolvedLocation,
+  type SplitZipEntry,
+  type SplitZipOption,
 } from "./geocode.js";

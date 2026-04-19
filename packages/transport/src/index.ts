@@ -57,10 +57,12 @@ export function dualModeTransport(config: DualModeConfig = {}): TransportCalcula
       const airMinutes: number | null = airAvailable ? rawAirMinutes : null;
 
       // Mode selection:
-      //   ground preferred when faster or air unavailable;
-      //   air preferred when it saves at least airPreferenceThresholdMinutes.
+      //   air when ground is unreachable but air is available (island/water-crossing case);
+      //   air when it saves at least airPreferenceThresholdMinutes vs ground;
+      //   ground otherwise.
       const recommendedMode: "ground" | "air" =
-        airMinutes !== null && groundMinutes !== null && groundMinutes - airMinutes >= airPreferenceThresholdMinutes
+        airMinutes !== null &&
+        (groundMinutes === null || groundMinutes - airMinutes >= airPreferenceThresholdMinutes)
           ? "air"
           : "ground";
 
@@ -107,8 +109,9 @@ export async function detailedEstimate(
   const airMinutes = airAvailable ? rawAirMinutes : null;
 
   const recommendedMode: "ground" | "air" =
-    airMinutes !== null && groundMinutes !== null &&
-    groundMinutes - airMinutes >= (config.airPreferenceThresholdMinutes ?? 20)
+    airMinutes !== null &&
+    (groundMinutes === null ||
+      groundMinutes - airMinutes >= (config.airPreferenceThresholdMinutes ?? 20))
       ? "air"
       : "ground";
 
@@ -118,7 +121,11 @@ export async function detailedEstimate(
     selected !== null && alternate !== null ? Math.max(0, alternate - selected) : 0;
 
   const rationaleParts: string[] = [];
-  if (groundMinutes === null) rationaleParts.push("ground routing unavailable (OSRM not reachable)");
+  if (groundMinutes === null && recommendedMode === "air") {
+    rationaleParts.push("ground route unreachable (likely water crossing) — air selected");
+  } else if (groundMinutes === null) {
+    rationaleParts.push("ground routing unavailable (OSRM not reachable)");
+  }
   if (coverageGated) rationaleParts.push(`no HEMS base within range of ${from.lat.toFixed(2)},${from.lng.toFixed(2)}`);
   if (weatherGated && metar) rationaleParts.push(`weather below HEMS VFR mins at ${metar.station ?? "nearest station"}`);
 

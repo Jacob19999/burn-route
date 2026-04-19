@@ -1,5 +1,6 @@
 import { z } from "zod";
 import zipCentroids from "./zip-centroids.json" with { type: "json" };
+import splitZipsData from "./split-zips.json" with { type: "json" };
 
 // Resolves EMT-friendly location input to {lat,lng}. Hospitals carry lat/lng
 // from import time; this translates runtime patient input so PostGIS can do
@@ -9,6 +10,31 @@ import zipCentroids from "./zip-centroids.json" with { type: "json" };
 const CENSUS_ONELINE = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress";
 const NOMINATIM = "https://nominatim.openstreetmap.org/search";
 const centroids = zipCentroids as unknown as Record<string, [number, number]>;
+
+export interface SplitZipOption {
+  id: string;
+  label: string;
+  lat: number;
+  lng: number;
+}
+export interface SplitZipEntry {
+  label: string;
+  note?: string;
+  options: SplitZipOption[];
+}
+const splitZips = splitZipsData as unknown as Record<string, SplitZipEntry>;
+
+function cleanZip(zip: string): string {
+  return zip.replace(/\D/g, "").slice(0, 5).padStart(5, "0");
+}
+
+// Returns the disambiguation entry for ZIPs that straddle water (island +
+// mainland sharing one ZIP). Centroid geocoding silently collapses these to
+// a single point, which would route an island patient via road — so intake
+// must force a choice. Returns null for normal ZIPs.
+export function splitZipEntry(zip: string): SplitZipEntry | null {
+  return splitZips[cleanZip(zip)] ?? null;
+}
 
 export const LatLngInputSchema = z.object({ lat: z.number(), lng: z.number() });
 export const ZipInputSchema = z.object({ zip: z.string().min(3) });
@@ -32,7 +58,7 @@ export interface ResolvedLocation {
 }
 
 export function resolveZip(zip: string): ResolvedLocation | null {
-  const clean = zip.replace(/\D/g, "").slice(0, 5).padStart(5, "0");
+  const clean = cleanZip(zip);
   const hit = centroids[clean];
   if (!hit) return null;
   return { lat: hit[0], lng: hit[1], source: "zip_centroid", rawInput: { zip: clean } };

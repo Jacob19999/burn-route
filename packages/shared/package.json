@@ -11,7 +11,9 @@
     "./claude": "./src/claude.ts",
     "./supabase": "./src/supabase.ts",
     "./edge-cache.json": "./src/edge-cache.json",
-    "./zip-centroids.json": "./src/zip-centroids.json"
+    "./zip-centroids.json": "./src/zip-centroids.json",
+    "./geocode": "./src/geocode.ts",
+    "./split-zips.json": "./src/split-zips.json"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

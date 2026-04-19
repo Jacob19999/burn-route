@@ -1,6 +1,6 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { randomUUID } from "node:crypto";
-import { CaseInputSchema, supabaseService, resolveLocation } from "@triaggent/shared";
+import { CaseInputSchema, supabaseService, resolveLocation, splitZipEntry } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
 import { burnPack } from "@triaggent/criteria-pack-burn";
 import { supabaseCapabilityRegistry, edgeCacheProvider } from "@triaggent/capability-registry";
@@ -57,6 +57,18 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   const parsed = CaseInputSchema.safeParse(payload);
   if (!parsed.success) return bad(422, "validation failed", parsed.error.flatten());
+
+  const loc = parsed.data.patientLocation;
+  if ("zip" in loc && !("lat" in loc)) {
+    const split = splitZipEntry(loc.zip);
+    if (split) {
+      return bad(422, "ambiguous ZIP — disambiguation required", {
+        needsDisambiguation: true,
+        zip: loc.zip,
+        splitZip: split,
+      });
+    }
+  }
 
   const resolved = await resolveLocation(parsed.data.patientLocation);
   if (!resolved) return bad(422, "could not resolve patient location", { input: parsed.data.patientLocation });
