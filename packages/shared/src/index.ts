@@ -12,6 +12,7 @@ export {
   PRENOTIF_SCRIPT_VERSION,
   type PrenotifCaseFields,
   type PrenotifHospital,
+  type PrenotifTransferProtocol,
 } from "./prenotif-script.js";
 export {
   deriveAirState,

@@ -11,6 +11,7 @@
     "test:rank": "tsx test-rank-e2e.ts",
     "tag:capabilities": "tsx tag-capabilities.ts",
     "sweep:tinyfish": "tsx run-tinyfish-sweep.ts",
+    "scrape:regions-burn": "tsx scrape-regions-burn.ts",
     "setup:retell-agent": "tsx setup-retell-agent.ts",
     "setup:prenotif-agent": "tsx setup-prenotif-agent.ts",
     "update:retell-agent": "tsx update-retell-agent.ts",

@@ -68,7 +68,11 @@ export interface TinyFishRunResult<T = unknown> {
 }
 
 export async function runAgent<T = unknown>(req: TinyFishRunRequest): Promise<TinyFishRunResult<T>> {
-  if (TINYFISH_DISABLED) {
+  // TINYFISH_FORCE_ENABLE=1 lets one-off scripts (e.g. scrape-regions-burn)
+  // opt back in without flipping the module-wide flag that the capacity
+  // worker Lambda also imports.
+  const forceEnabled = process.env.TINYFISH_FORCE_ENABLE === "1";
+  if (TINYFISH_DISABLED && !forceEnabled) {
     return { run_id: "", status: "failed", data: null, error: "tinyfish disabled — see packages/voice-agents/src/tinyfish.ts" };
   }
   const apiKey = process.env.TINYFISH_API_KEY;

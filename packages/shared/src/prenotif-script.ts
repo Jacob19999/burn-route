@@ -19,6 +19,30 @@ export interface PrenotifHospital {
   name: string;
   transportMinutes: number;
   transportMode: "ground" | "air";
+  // Per-hospital transfer protocol, scraped from the receiving facility's
+  // public burn-center page (see scripts/scrape-regions-burn.ts). Only
+  // populated for hospitals we've scraped; absent for all others so the
+  // baseline script is unchanged.
+  transferProtocol?: PrenotifTransferProtocol;
+}
+
+export interface PrenotifTransferProtocol {
+  acceptsCriteria?: string;
+  requiredFields?: string[];
+  sourceUrl?: string;
+}
+
+function renderTransferProtocol(h: PrenotifHospital): string | null {
+  const p = h.transferProtocol;
+  if (!p) return null;
+  const parts: string[] = [];
+  if (p.acceptsCriteria && p.acceptsCriteria.trim().length > 0) {
+    parts.push(`${h.name} transfer criteria: ${p.acceptsCriteria.trim()}`);
+  }
+  if (p.requiredFields && p.requiredFields.length > 0) {
+    parts.push(`Please be ready to receive the following handoff details: ${p.requiredFields.join(", ")}.`);
+  }
+  return parts.length > 0 ? parts.join(" ") : null;
 }
 
 export const PRENOTIF_SCRIPT_VERSION = "prenotification-v1";
@@ -37,11 +61,13 @@ export function buildPrenotifScript(
     ? "Airway involvement suspected."
     : "Airway currently patent.";
   const eta = `${h.transportMinutes} minutes by ${h.transportMode}`;
+  const protocol = renderTransferProtocol(h);
   return [
     `This is an automated pre-notification from ${referring} via Triaggent.`,
     `Incoming burn patient: ${c.ageYears} year old, ${c.tbsaPercent} percent total body surface area, ${mechanismPhrase}.`,
     airway,
     `Estimated time of arrival approximately ${eta}.`,
+    ...(protocol ? [protocol] : []),
     `Please prepare to receive. A physician will follow up directly with full clinical handoff. End of pre-notification.`,
   ].join(" ");
 }
@@ -83,11 +109,13 @@ export function buildCohortPrenotifScript(
     sceneTotalPatients > hereCount
       ? `Mass-casualty incident — ${sceneTotalPatients} total patients, ${hereCount} routed to your facility.`
       : `Mass-casualty incident — ${sceneTotalPatients} total patients, all routed to your facility.`;
+  const protocol = renderTransferProtocol(h);
   return [
     `This is an automated pre-notification from ${referring} via Triaggent.`,
     sceneLine,
     ...patientSentences,
     `Estimated time of arrival approximately ${eta} for all ${hereNoun}.`,
+    ...(protocol ? [protocol] : []),
     `Please prepare to receive ${hereNoun}. A physician will follow up directly with full clinical handoff. End of pre-notification.`,
   ].join(" ");
 }

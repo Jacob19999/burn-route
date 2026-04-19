@@ -1,7 +1,7 @@
 import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
 import { z } from "zod";
 import { supabaseService, buildCohortPrenotifScript, MechanismSchema } from "@triaggent/shared";
-import type { Mechanism, PrenotifCaseFields } from "@triaggent/shared";
+import type { Mechanism, PrenotifCaseFields, PrenotifTransferProtocol } from "@triaggent/shared";
 import {
   buildPrenotifScript,
   placePrenotificationCall,
@@ -89,14 +89,19 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     input.clientEnv === "preview" || input.clientEnv === "development" ? (devOverride ?? prodOverride) :
     prodOverride;
 
+  // Always hydrate the hospital row for metadata.transfer_protocol (used by
+  // the script builder below) even when the demo override wins on phone
+  // resolution. Per-user instruction: the dial target stays the same as every
+  // other hospital — we never use metadata.transfer_protocol.transferPhone.
+  const { data: hospitalRow } = await db
+    .from("hospitals")
+    .select("phone, metadata")
+    .eq("id", input.hospitalId)
+    .single();
+
   let destination = demoOverrideTarget;
   if (!destination) {
-    const { data: h } = await db
-      .from("hospitals")
-      .select("phone")
-      .eq("id", input.hospitalId)
-      .single();
-    destination = (h?.phone as string | null) ?? null;
+    destination = (hospitalRow?.phone as string | null) ?? null;
   }
   if (!destination) return bad(412, "no destination phone: hospital has no number and no demo override configured");
   // Phone scrubbing in commit 205c31d replaced real hospital numbers with
@@ -113,10 +118,35 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   // patient routed to this hospital plus the scene total; otherwise fall
   // back to the legacy single-profile path reading from the case row.
   const referring = input.referringHospitalName?.trim() || "the referring facility";
+  // Pull the per-hospital transfer protocol out of hospitals.metadata if the
+  // receiving facility has been scraped (see scripts/scrape-regions-burn.ts).
+  // Shape is validated loosely — missing/malformed fields degrade to the
+  // baseline script with no protocol readback.
+  const rawProtocol =
+    (hospitalRow?.metadata as Record<string, unknown> | null | undefined)?.transfer_protocol;
+  const transferProtocol: PrenotifTransferProtocol | undefined =
+    rawProtocol && typeof rawProtocol === "object"
+      ? {
+          acceptsCriteria:
+            typeof (rawProtocol as Record<string, unknown>).accepts_criteria === "string"
+              ? ((rawProtocol as Record<string, unknown>).accepts_criteria as string)
+              : undefined,
+          requiredFields: Array.isArray((rawProtocol as Record<string, unknown>).required_fields)
+            ? ((rawProtocol as Record<string, unknown>).required_fields as unknown[]).filter(
+                (x): x is string => typeof x === "string",
+              )
+            : undefined,
+          sourceUrl:
+            typeof (rawProtocol as Record<string, unknown>).source_url === "string"
+              ? ((rawProtocol as Record<string, unknown>).source_url as string)
+              : undefined,
+        }
+      : undefined;
   const hospital = {
     name: input.hospitalName,
     transportMinutes: input.transportMinutes,
     transportMode: input.transportMode,
+    transferProtocol,
   };
   let script: string;
   if (input.patients && input.patients.length > 0) {

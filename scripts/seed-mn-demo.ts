@@ -30,6 +30,15 @@ interface FacilitySeed {
   beds_burn: number;
   verified_source: string; // "aba" | "definitive" | "stabilization"
   peds: boolean;
+  // Fallback transfer protocol stamped into hospitals.metadata so the
+  // /prenotify handler can read back acceptance criteria + required handoff
+  // fields even when scripts/scrape-regions-burn.ts hasn't been run. If the
+  // scrape script has run, its upsert overwrites this value.
+  transfer_protocol?: {
+    accepts_criteria?: string;
+    required_fields?: string[];
+    source_url?: string;
+  };
 }
 
 const FACILITIES: FacilitySeed[] = [
@@ -54,6 +63,25 @@ const FACILITIES: FacilitySeed[] = [
     beds_burn: 18,
     verified_source: "aba",
     peds: true,
+    // Fallback baked from the public Regions Burn Center page so the O1
+    // demo still reads back transfer criteria if the scrape script hasn't
+    // run. scripts/scrape-regions-burn.ts overwrites this with live data.
+    transfer_protocol: {
+      accepts_criteria:
+        "Regions accepts adult and pediatric burn patients per ABA burn-center referral criteria: partial-thickness burns greater than 10 percent TBSA, any full-thickness burn, burns involving face, hands, feet, genitalia, perineum, or major joints, electrical and chemical burns, inhalation injury, circumferential burns, and burn patients with concomitant trauma or pre-existing medical conditions complicating management.",
+      required_fields: [
+        "patient age and weight",
+        "mechanism and time of injury",
+        "estimated total body surface area burned",
+        "airway status and inhalation injury signs",
+        "current vitals and GCS",
+        "IV access and fluids initiated",
+        "tetanus status",
+        "analgesia given",
+      ],
+      source_url:
+        "https://www.healthpartners.com/care/hospitals/regions/specialties/burn-center/",
+    },
   },
   {
     nird_id: "mn-miller-dwan",
@@ -235,7 +263,11 @@ async function main() {
     beds_total: f.beds_total,
     beds_burn: f.beds_burn,
     verified_source: f.verified_source,
-    metadata: { peds: f.peds, demo_source: "heatmap_hackathon_mn" },
+    metadata: {
+      peds: f.peds,
+      demo_source: "heatmap_hackathon_mn",
+      ...(f.transfer_protocol ? { transfer_protocol: f.transfer_protocol } : {}),
+    },
   }));
 
   const { error: hospErr } = await client
