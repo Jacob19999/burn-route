@@ -267,40 +267,49 @@ export function Sidebar({
             )}
             <ul className="space-y-1.5">
               {filteredActivePatients.map((p) => (
-                <li
-                  key={p.caseId}
-                  className="rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs"
-                >
-                  <div className="flex items-baseline justify-between">
-                    <span
-                      className="font-semibold capitalize text-slate-200"
-                      title={
-                        p.additionalMechanisms.length > 0
-                          ? `Primary: ${p.mechanism ?? "—"}; also: ${p.additionalMechanisms.join(", ")}`
-                          : undefined
-                      }
-                    >
-                      {p.mechanism ?? "—"}
-                      {p.additionalMechanisms.length > 0 && (
-                        <span className="ml-1 rounded bg-slate-800 px-1 py-0 text-[9px] font-medium normal-case text-slate-400">
-                          +{p.additionalMechanisms.length}
-                        </span>
-                      )}{" "}
-                      · TBSA {p.tbsaPercent ?? "—"}%
-                    </span>
-                    <span
-                      className={`ml-2 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
-                        p.status === "routed"
-                          ? "bg-emerald-900/60 text-emerald-200"
-                          : "bg-amber-900/60 text-amber-200"
-                      }`}
-                    >
-                      {p.status === "routed" ? "plan confirmed" : "awaiting plan"}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500">
-                    {p.ageYears ?? "—"}yo · {new Date(p.createdAt).toLocaleTimeString()}
-                  </div>
+                <li key={p.caseId}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectPast(p.caseId)}
+                    disabled={focusLoading}
+                    className={`w-full rounded border px-2.5 py-1.5 text-left text-xs transition focus:outline-none focus:ring-2 focus:ring-burn-400 focus:ring-offset-2 focus:ring-offset-slate-950 ${
+                      focusLoading
+                        ? "cursor-wait border-slate-800 bg-slate-900 text-slate-500"
+                        : "border-slate-800 bg-slate-900 text-slate-300 hover:border-slate-600 hover:bg-slate-800/60"
+                    }`}
+                    aria-label={`Open case details — ${p.mechanism ?? "patient"}, TBSA ${p.tbsaPercent ?? "—"}%`}
+                  >
+                    <div className="flex items-baseline justify-between">
+                      <span
+                        className="font-semibold capitalize text-slate-200"
+                        title={
+                          p.additionalMechanisms.length > 0
+                            ? `Primary: ${p.mechanism ?? "—"}; also: ${p.additionalMechanisms.join(", ")}`
+                            : undefined
+                        }
+                      >
+                        {p.mechanism ?? "—"}
+                        {p.additionalMechanisms.length > 0 && (
+                          <span className="ml-1 rounded bg-slate-800 px-1 py-0 text-[9px] font-medium normal-case text-slate-400">
+                            +{p.additionalMechanisms.length}
+                          </span>
+                        )}{" "}
+                        · TBSA {p.tbsaPercent ?? "—"}%
+                      </span>
+                      <span
+                        className={`ml-2 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
+                          p.status === "routed"
+                            ? "bg-emerald-900/60 text-emerald-200"
+                            : "bg-amber-900/60 text-amber-200"
+                        }`}
+                      >
+                        {p.status === "routed" ? "plan confirmed" : "awaiting plan"}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-500">
+                      {p.ageYears ?? "—"}yo · {new Date(p.createdAt).toLocaleTimeString()}
+                    </div>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -414,10 +423,12 @@ function Section({
 }
 
 function FocusDetail({ detail }: { detail: PastCaseDetail }) {
+  const hospitalHeading =
+    detail.transferredAt != null ? "Transferred to" : "Receiving hospital";
   return (
     <div className="space-y-2 text-xs text-slate-300">
       <div>
-        <div className="text-[10px] uppercase tracking-wide text-slate-500">Transferred to</div>
+        <div className="text-[10px] uppercase tracking-wide text-slate-500">{hospitalHeading}</div>
         <div className="font-semibold text-white">{detail.selectedHospitalName ?? "—"}</div>
       </div>
       <dl className="grid grid-cols-2 gap-1">
