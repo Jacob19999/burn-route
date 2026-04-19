@@ -17,6 +17,7 @@
     "update:retell-agent": "tsx update-retell-agent.ts",
     "cascade:test": "tsx trigger-test-cascade.ts",
     "scrub:phones": "tsx scrub-phones.ts",
+    "rotate:anthropic": "tsx rotate-anthropic-key.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
