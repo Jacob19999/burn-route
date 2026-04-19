@@ -18,9 +18,10 @@ export default async function middleware(req: NextRequest, ev: NextFetchEvent) {
   if (!CLERK_ENABLED) return NextResponse.next();
   const { clerkMiddleware, createRouteMatcher } = await import("@clerk/nextjs/server");
 
-  // Anything matching isPublic bypasses the auth gate. Only Clerk's own auth
-  // plumbing belongs here — every Triaggent route requires sign-in.
+  // Anything matching isPublic bypasses the auth gate. The marketing
+  // homepage at "/" is public; intake form, admin, and APIs stay gated.
   const isPublic = createRouteMatcher([
+    "/",
     "/sign-in(.*)",
     "/sign-up(.*)",
     "/clerk-(.*)",
