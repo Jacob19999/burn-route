@@ -45,13 +45,23 @@ function zipPad(v: string | undefined): string | null {
   return digits.padStart(5, "0").slice(0, 5);
 }
 
+const ALLOW_REAL_PHONES = process.env.NIRD_ALLOW_REAL_PHONES === "true";
+
 function phoneE164(v: string | undefined): string | null {
   const s = str(v);
   if (!s) return null;
   const digits = s.replace(/\D/g, "");
-  if (digits.length === 10) return "+1" + digits;
-  if (digits.length === 11 && digits.startsWith("1")) return "+" + digits;
-  return null;
+  let e164: string | null = null;
+  if (digits.length === 10) e164 = "+1" + digits;
+  else if (digits.length === 11 && digits.startsWith("1")) e164 = "+" + digits;
+  if (!e164) return null;
+  if (!ALLOW_REAL_PHONES && !e164.startsWith("+1555")) {
+    throw new Error(
+      `refusing to import non-555 phone ${e164}. ` +
+      `Scrub the CSV with scrub-phones, or set NIRD_ALLOW_REAL_PHONES=true.`,
+    );
+  }
+  return e164;
 }
 
 function flag(v: string | undefined): boolean {

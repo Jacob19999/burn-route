@@ -29,6 +29,7 @@ export class ApiStack extends Stack {
       RETELL_AGENT_ID: process.env.RETELL_AGENT_ID ?? "",
       RETELL_FROM_NUMBER: process.env.RETELL_FROM_NUMBER ?? "",
       RETELL_DEMO_OVERRIDE_TO: process.env.RETELL_DEMO_OVERRIDE_TO ?? "",
+      RETELL_DEMO_OVERRIDE_TO_DEV: process.env.RETELL_DEMO_OVERRIDE_TO_DEV ?? "",
       RETELL_WEBHOOK_SECRET: process.env.RETELL_WEBHOOK_SECRET ?? "",
       TINYFISH_API_KEY: process.env.TINYFISH_API_KEY ?? "",
       ELEVENLABS_API_KEY: process.env.ELEVENLABS_API_KEY ?? "",

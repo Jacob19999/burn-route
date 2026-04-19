@@ -9,6 +9,11 @@ nextEnv.loadEnvConfig(resolve(__dirname, "../.."));
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  env: {
+    // Surface Vercel's build-time env tag to the browser so the intake form can
+    // flip the `demoOverride` flag on /capacity-refresh for preview/dev only.
+    NEXT_PUBLIC_VERCEL_ENV: process.env.VERCEL_ENV ?? "development",
+  },
   transpilePackages: [
     "@triaggent/shared",
     "@triaggent/routing-engine",

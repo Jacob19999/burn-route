@@ -28,6 +28,7 @@ export class CapacityWorkerStack extends Stack {
       RETELL_AGENT_ID: process.env.RETELL_AGENT_ID ?? "",
       RETELL_FROM_NUMBER: process.env.RETELL_FROM_NUMBER ?? "",
       RETELL_DEMO_OVERRIDE_TO: process.env.RETELL_DEMO_OVERRIDE_TO ?? "",
+      RETELL_DEMO_OVERRIDE_TO_DEV: process.env.RETELL_DEMO_OVERRIDE_TO_DEV ?? "",
       SERVICE_VERSION: "0.4.0",
     };
 

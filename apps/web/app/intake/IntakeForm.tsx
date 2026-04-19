@@ -96,6 +96,18 @@ export function IntakeForm() {
   const pollStopRef = useRef<{ stop: boolean } | null>(null);
   const [caseSnapshot, setCaseSnapshot] = useState<CaseSnapshot | null>(null);
   const [mnModalFor, setMnModalFor] = useState<RankedCandidate | null>(null);
+  // Physician plan-confirmation / transfer state. Additive: only drives the
+  // new footer in <Results>; does not alter the existing ranker/poll/docs
+  // flow above. When confirmedHospitalId is set the matching candidate is
+  // highlighted and the "Mark transferred" button appears.
+  const [confirmedHospitalId, setConfirmedHospitalId] = useState<string | null>(null);
+  const [confirmedTransportMode, setConfirmedTransportMode] = useState<"ground" | "air" | null>(null);
+  const [transferred, setTransferred] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [geoBusy, setGeoBusy] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
 
   function patientLocationPayload() {
     if (mode === "zip") {
@@ -190,6 +202,10 @@ export function IntakeForm() {
     setDocsLoading(false);
     setMnModalFor(null);
     setLoading(true);
+    setConfirmedHospitalId(null);
+    setConfirmedTransportMode(null);
+    setTransferred(false);
+    setConfirmError(null);
     const body = {
       patientLocation: patientLocationPayload(),
       ageYears: Number(age),
@@ -236,10 +252,11 @@ export function IntakeForm() {
       if (apiBase && callIds.length > 0) {
         const stopHandle = { stop: false };
         pollStopRef.current = stopHandle;
+        const clientEnv = process.env.NEXT_PUBLIC_VERCEL_ENV ?? "development";
         fetch(`${apiBase}/capacity-refresh`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ caseId: rec.caseId, hospitalIds: callIds }),
+          body: JSON.stringify({ caseId: rec.caseId, hospitalIds: callIds, clientEnv }),
         }).catch(() => {});
         pollCapacity(apiBase, callIds, stopHandle);
       }
@@ -272,24 +289,86 @@ export function IntakeForm() {
     }
   }
 
+  async function confirmPlan(hospitalId: string, transportMode: "ground" | "air") {
+    if (!result) return;
+    setConfirmBusy(true);
+    setConfirmError(null);
+    try {
+      const res = await fetch(`/api/cases/${result.caseId}/confirm`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ selectedHospitalId: hospitalId, transportMode }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      setConfirmedHospitalId(hospitalId);
+      setConfirmedTransportMode(transportMode);
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
+
+  async function markTransferred() {
+    if (!result) return;
+    setTransferBusy(true);
+    setConfirmError(null);
+    try {
+      const res = await fetch(`/api/cases/${result.caseId}/transfer`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      setTransferred(true);
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
   function useMyLocation() {
-    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    setGeoError(null);
+    if (typeof window === "undefined" || !navigator.geolocation) {
+      setGeoError("Geolocation is not available in this browser.");
+      return;
+    }
+    if (!window.isSecureContext) {
+      setGeoError("Geolocation requires HTTPS.");
+      return;
+    }
+    setGeoBusy(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          const url = `https://geocoding.geo.census.gov/geocoder/geographies/coordinates?x=${pos.coords.longitude}&y=${pos.coords.latitude}&benchmark=Public_AR_Current&vintage=Current_Current&format=json`;
-          const r = await fetch(url);
-          const j = (await r.json()) as { result?: { geographies?: { "2020 Census ZIP Code Tabulation Areas"?: Array<{ GEOID: string }> } } };
-          const zipHit = j.result?.geographies?.["2020 Census ZIP Code Tabulation Areas"]?.[0]?.GEOID;
-          if (zipHit) {
+          // Proxy through our own API — the Census geocoder doesn't send
+          // CORS headers, so calling it directly from the browser fails.
+          const r = await fetch(
+            `/api/geo/zip-from-coords?lat=${pos.coords.latitude}&lng=${pos.coords.longitude}`,
+          );
+          if (!r.ok) throw new Error(`ZIP lookup HTTP ${r.status}`);
+          const j = (await r.json()) as { zip?: string | null };
+          if (j.zip) {
             setMode("zip");
-            setZip(zipHit);
+            setZip(j.zip);
             return;
           }
-        } catch { /* ignore */ }
+          setGeoError("No US ZIP found at your location — enter manually.");
+        } catch (err) {
+          setGeoError(`Lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+          setGeoBusy(false);
+        }
       },
-      () => {},
-      { enableHighAccuracy: false, timeout: 5000 },
+      (err) => {
+        setGeoBusy(false);
+        const msg =
+          err.code === err.PERMISSION_DENIED ? "Location permission denied."
+          : err.code === err.POSITION_UNAVAILABLE ? "Location unavailable."
+          : err.code === err.TIMEOUT ? "Location request timed out."
+          : err.message || "Could not get location.";
+        setGeoError(msg);
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60_000 },
     );
   }
 
@@ -323,11 +402,15 @@ export function IntakeForm() {
                 <button
                   type="button"
                   onClick={useMyLocation}
-                  className="min-h-[44px] rounded-md border border-slate-200 px-3 text-xs text-burn-700 hover:bg-slate-50"
+                  disabled={geoBusy}
+                  className="min-h-[44px] rounded-md border border-slate-200 px-3 text-xs text-burn-700 hover:bg-slate-50 disabled:opacity-60"
                 >
-                  use my location
+                  {geoBusy ? "locating…" : "use my location"}
                 </button>
               </div>
+              {geoError && (
+                <div className="text-xs text-red-600">{geoError}</div>
+              )}
               {splitZip && (
                 <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
                   <div className="font-semibold text-amber-900">
@@ -534,6 +617,14 @@ export function IntakeForm() {
           result={result}
           docs={docs}
           docsLoading={docsLoading}
+          confirmedHospitalId={confirmedHospitalId}
+          confirmedTransportMode={confirmedTransportMode}
+          transferred={transferred}
+          confirmBusy={confirmBusy}
+          transferBusy={transferBusy}
+          confirmError={confirmError}
+          onConfirm={confirmPlan}
+          onTransfer={markTransferred}
           onBeginMnTransfer={(c) => setMnModalFor(c)}
         />
       )}
@@ -637,7 +728,35 @@ interface DocumentsResponse {
   pdf?: { presignedUrl?: string; error?: string };
 }
 
-function Results({ result, docs, docsLoading, onBeginMnTransfer }: { result: RoutingRecommendation; docs: DocumentsResponse | null; docsLoading: boolean; onBeginMnTransfer(c: RankedCandidate): void }) {
+interface ResultsProps {
+  result: RoutingRecommendation;
+  docs: DocumentsResponse | null;
+  docsLoading: boolean;
+  confirmedHospitalId: string | null;
+  confirmedTransportMode: "ground" | "air" | null;
+  transferred: boolean;
+  confirmBusy: boolean;
+  transferBusy: boolean;
+  confirmError: string | null;
+  onConfirm: (hospitalId: string, mode: "ground" | "air") => void;
+  onTransfer: () => void;
+  onBeginMnTransfer: (c: RankedCandidate) => void;
+}
+
+function Results({
+  result,
+  docs,
+  docsLoading,
+  confirmedHospitalId,
+  confirmedTransportMode,
+  transferred,
+  confirmBusy,
+  transferBusy,
+  confirmError,
+  onConfirm,
+  onTransfer,
+  onBeginMnTransfer,
+}: ResultsProps) {
   const banner = tierBanner(result.tier);
   return (
     <div id="triaggent-results" className="space-y-3">
@@ -669,40 +788,160 @@ function Results({ result, docs, docsLoading, onBeginMnTransfer }: { result: Rou
         <RouteMap patient={result.patientLocation} candidates={result.candidates} />
       )}
       {result.candidates.map((c, i) => (
-        <article key={c.hospitalId} className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-baseline justify-between gap-3">
-            <h3 className="text-base font-semibold text-slate-900">
-              <span className="mr-2 text-burn-700">#{i + 1}</span>
-              {c.name}
-            </h3>
-            <div className="shrink-0 text-right text-xs text-slate-400">
-              <div>~{c.transportMinutes} min {c.transportMode}</div>
-              <div>score {c.capabilityScore}</div>
-            </div>
-          </div>
-          <div className="mt-1.5 flex flex-wrap gap-2 text-xs">
-            <CapacityBadge cand={c} patientCount={result.patientCount ?? 1} />
-            {c.city && c.state && (
-              <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">
-                {c.city}, {c.state}
-              </span>
-            )}
-          </div>
-          <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.reasoning}</p>
-          {c.state?.toUpperCase() === "MN" && (
-            <div className="mt-3 border-t border-slate-100 pt-3">
-              <button
-                type="button"
-                onClick={() => onBeginMnTransfer(c)}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-burn-300 bg-burn-50 px-3 text-xs font-medium text-burn-900 hover:bg-burn-100"
-              >
-                Begin transfer paperwork (MN form) →
-              </button>
-            </div>
-          )}
-        </article>
+        <CandidateCard
+          key={c.hospitalId}
+          candidate={c}
+          rank={i}
+          patientCount={result.patientCount ?? 1}
+          confirmedHospitalId={confirmedHospitalId}
+          transferred={transferred}
+          confirmBusy={confirmBusy}
+          onConfirm={onConfirm}
+          onBeginMnTransfer={onBeginMnTransfer}
+        />
       ))}
+
+      {confirmedHospitalId && !transferred && (
+        <div className="rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <strong className="text-emerald-900">Plan confirmed</strong>
+              <span className="ml-2 text-emerald-800">
+                Regional admin map now shows this patient routed {confirmedTransportMode ?? "—"}.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onTransfer}
+              disabled={transferBusy}
+              className="min-h-[40px] rounded-md bg-burn-700 px-4 text-sm font-medium text-white hover:bg-burn-900 disabled:opacity-50"
+            >
+              {transferBusy ? "Marking…" : "Mark transferred"}
+            </button>
+          </div>
+        </div>
+      )}
+      {transferred && (
+        <div className="rounded-md border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 shadow-sm">
+          <strong>Transfer complete</strong> — patient removed from the regional live view.
+        </div>
+      )}
+      {confirmError && (
+        <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+          {confirmError}
+        </div>
+      )}
     </div>
+  );
+}
+
+function CandidateCard({
+  candidate: c,
+  rank: i,
+  patientCount,
+  confirmedHospitalId,
+  transferred,
+  confirmBusy,
+  onConfirm,
+  onBeginMnTransfer,
+}: {
+  candidate: RankedCandidate;
+  rank: number;
+  patientCount: number;
+  confirmedHospitalId: string | null;
+  transferred: boolean;
+  confirmBusy: boolean;
+  onConfirm: (hospitalId: string, mode: "ground" | "air") => void;
+  onBeginMnTransfer: (c: RankedCandidate) => void;
+}) {
+  const [mode, setMode] = useState<"ground" | "air">(c.transportMode);
+  const isConfirmed = confirmedHospitalId === c.hospitalId;
+  const isDisabled = confirmedHospitalId !== null && !isConfirmed;
+  return (
+    <article
+      className={`rounded-md border p-4 shadow-sm transition ${
+        isConfirmed
+          ? "border-emerald-300 bg-emerald-50/40"
+          : isDisabled
+            ? "border-slate-200 bg-white opacity-60"
+            : "border-slate-200 bg-white"
+      }`}
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-base font-semibold text-slate-900">
+          <span className="mr-2 text-burn-700">#{i + 1}</span>
+          {c.name}
+        </h3>
+        <div className="shrink-0 text-right text-xs text-slate-400">
+          <div>
+            ~{c.transportMinutes} min {c.transportMode}
+          </div>
+          <div>score {c.capabilityScore}</div>
+        </div>
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-2 text-xs">
+        <CapacityBadge cand={c} patientCount={patientCount} />
+        {isConfirmed && (
+          <span className="inline-flex items-center rounded-full bg-emerald-600 px-2 py-0.5 text-white">
+            Plan confirmed
+          </span>
+        )}
+      </div>
+      <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.reasoning}</p>
+      {!transferred && !confirmedHospitalId && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
+            <ModeBtn active={mode === "ground"} onClick={() => setMode("ground")}>
+              ground
+            </ModeBtn>
+            <ModeBtn active={mode === "air"} onClick={() => setMode("air")}>
+              air
+            </ModeBtn>
+          </div>
+          <button
+            type="button"
+            disabled={confirmBusy}
+            onClick={() => onConfirm(c.hospitalId, mode)}
+            className="min-h-[36px] rounded-md bg-burn-700 px-3 text-xs font-medium text-white hover:bg-burn-900 disabled:opacity-50"
+          >
+            {confirmBusy ? "Confirming…" : `Confirm this plan →`}
+          </button>
+        </div>
+      )}
+      {c.state?.toUpperCase() === "MN" && !transferred && (
+        <div className="mt-3 border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            onClick={() => onBeginMnTransfer(c)}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-burn-300 bg-burn-50 px-3 text-xs font-medium text-burn-900 hover:bg-burn-100"
+          >
+            Begin transfer paperwork (MN form) →
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function ModeBtn({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`min-h-[32px] rounded px-2.5 font-medium capitalize transition ${
+        active ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 

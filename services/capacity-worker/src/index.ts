@@ -20,6 +20,7 @@ interface CascadeInvocation {
   mode: "cascade";
   caseId: string;
   hospitals: Array<{ id: string; name: string; phone: string | null }>;
+  clientEnv?: "production" | "preview" | "development";
 }
 
 interface SweepInvocation {
@@ -97,7 +98,12 @@ async function sweepTinyFish(): Promise<{ state: string; hospitals: number; sign
 async function runCascade(input: CascadeInvocation): Promise<CapacityDecision[]> {
   const agentId = process.env.RETELL_AGENT_ID ?? null;
   const fromNumber = process.env.RETELL_FROM_NUMBER ?? null;
-  const demoOverride = process.env.RETELL_DEMO_OVERRIDE_TO ?? null;
+  const devOverride = process.env.RETELL_DEMO_OVERRIDE_TO_DEV || null;
+  const prodOverride = process.env.RETELL_DEMO_OVERRIDE_TO || null;
+  const demoOverride =
+    input.clientEnv === "production" ? prodOverride :
+    input.clientEnv === "preview" || input.clientEnv === "development" ? (devOverride ?? prodOverride) :
+    prodOverride;
 
   const decisions: CapacityDecision[] = [];
   for (const h of input.hospitals) {
