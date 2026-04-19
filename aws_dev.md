@@ -17,9 +17,14 @@ running in production — the deployed bundle still narrates `candidates[0]`
   - `InputSchema` extended with optional `selectedHospitalId` (uuid) and
     `confirmedTransportMode` ("ground" | "air").
   - After `engine.rank(...)`, the pinned candidate is promoted to index 0
-    and (if supplied) its `transportMode` is overridden. `briefing.ts` and
-    `prompt.ts` read `candidates[0]` so promotion is sufficient — no
-    changes to those files.
+    and (if supplied) its `transportMode` is overridden.
+- `packages/voice-agents/src/briefing.ts`: payload restructured from
+  `candidates: [...]` array to labeled `primary` / `backup` fields, and
+  the system prompt was updated to tell Claude the `primary` field is
+  authoritative. Previously Claude was re-ranking by transport time and
+  narrating the closer hospital as primary, defeating the override.
+  `services/documents/src/prompt.ts` reads `candidates[0]` directly so
+  the PDF was already correct.
 - `apps/web/app/intake/IntakeForm.tsx`: `confirmPlan` detects an override
   and fires a second `/render-documents` call with the pins. Already
   deployed to Vercel; client-side — no action needed here.
