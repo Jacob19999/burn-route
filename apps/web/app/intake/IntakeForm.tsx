@@ -308,14 +308,19 @@ export function IntakeForm() {
   const [patientCount, setPatientCount] = useState("1");
   const [age, setAge] = useState("");
   const [tbsa, setTbsa] = useState("");
-  // Mass-casualty per-patient overrides. Key = patient index (0..N-1). When
-  // an index has an entry, that patient uses the override fields; otherwise
-  // it inherits the cohort template (age/tbsa/mechanism/etc. above). The
-  // object stays empty for the common single-profile case so submit falls
-  // back to the legacy no-`patients`-field payload.
-  const [perPatientOverrides, setPerPatientOverrides] = useState<
-    Record<number, { ageYears?: number; tbsaPercent?: number; mechanism?: string; inhalationInjury?: boolean }>
-  >({});
+  // Additional-patient clinical profiles — one entry per patient *beyond*
+  // patient 1. When patientCount = 3 this array has length 2. Each entry
+  // holds the raw string input values so the <input type="number"> can be
+  // emptied / retyped freely (storing as Number would collapse "" → 0,
+  // which blocks backspace and produces leading-zero artifacts like 040).
+  // Comorbidities are cohort-wide by design and intentionally absent here.
+  type AdditionalPatient = {
+    age: string;
+    tbsa: string;
+    mechanism: (typeof MECHANISMS)[number];
+    inhalation: boolean;
+  };
+  const [additionalPatients, setAdditionalPatients] = useState<AdditionalPatient[]>([]);
   type Mechanism = (typeof MECHANISMS)[number];
   const [mechanism, setMechanism] = useState<Mechanism>("flame");
   // Ordered list (selection order) of extra mechanisms. Never contains
@@ -333,6 +338,28 @@ export function IntakeForm() {
   useEffect(() => {
     if (inhalationInMechanisms && !inhalation) setInhalation(true);
   }, [inhalationInMechanisms, inhalation]);
+
+  // Sync additionalPatients array to patientCount. Growing the count appends
+  // blank entries (user must fill them in); shrinking drops trailing entries.
+  // Not doing this in a useMemo/derived because the state is user-editable.
+  useEffect(() => {
+    const desired = Math.max(0, (Math.max(1, Number(patientCount) || 1)) - 1);
+    setAdditionalPatients((prev) => {
+      if (prev.length === desired) return prev;
+      if (prev.length > desired) return prev.slice(0, desired);
+      const pad: AdditionalPatient[] = Array.from({ length: desired - prev.length }, () => ({
+        age: "",
+        tbsa: "",
+        mechanism: "flame",
+        inhalation: false,
+      }));
+      return [...prev, ...pad];
+    });
+  }, [patientCount]);
+
+  function updateAdditionalPatient(i: number, patch: Partial<AdditionalPatient>) {
+    setAdditionalPatients((prev) => prev.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
+  }
 
   function toggleMechanism(v: Mechanism) {
     if (v === mechanism) {
@@ -542,8 +569,6 @@ export function IntakeForm() {
     setTransferred(false);
     setConfirmError(null);
     const pcount = Math.max(1, Number(patientCount) || 1);
-    const overrideKeys = Object.keys(perPatientOverrides).map(Number).filter((i) => i < pcount);
-    const hasOverrides = pcount > 1 && overrideKeys.length > 0;
     const templateProfile = {
       ageYears: Number(age),
       tbsaPercent: Number(tbsa),
@@ -552,18 +577,22 @@ export function IntakeForm() {
       inhalationInjury: inhalation || inhalationInMechanisms,
       comorbidities: Array.from(comorbidities),
     };
-    const patients = hasOverrides
-      ? Array.from({ length: pcount }, (_, i) => {
-          const o = perPatientOverrides[i];
-          if (!o) return templateProfile;
-          return {
-            ...templateProfile,
-            ageYears: o.ageYears ?? templateProfile.ageYears,
-            tbsaPercent: o.tbsaPercent ?? templateProfile.tbsaPercent,
-            mechanism: (o.mechanism as typeof mechanism) ?? templateProfile.mechanism,
-            inhalationInjury: o.inhalationInjury ?? templateProfile.inhalationInjury,
-          };
-        })
+    // Multi-patient cohort: patient 1 = main form fields, patients 2..N =
+    // the inline AdditionalPatientBlock entries. Comorbidities (high-risk
+    // flags) are cohort-wide, so every patient gets the same set — the
+    // physician only entered them once.
+    const patients = pcount > 1
+      ? [
+          templateProfile,
+          ...additionalPatients.slice(0, pcount - 1).map((p) => ({
+            ageYears: Number(p.age) || 0,
+            tbsaPercent: Number(p.tbsa) || 0,
+            mechanism: p.mechanism,
+            additionalMechanisms: [] as Mechanism[],
+            inhalationInjury: p.inhalation,
+            comorbidities: Array.from(comorbidities),
+          })),
+        ]
       : undefined;
     const body: Record<string, unknown> = {
       patientLocation: patientLocationPayload(),
@@ -1073,19 +1102,14 @@ export function IntakeForm() {
               <span className="text-[12px] text-ink-500">suspected or confirmed</span>
             </label>
 
-            {Number(patientCount) > 1 && (
-              <PerPatientEditor
-                patientCount={Math.min(50, Math.max(2, Number(patientCount) || 2))}
-                template={{
-                  ageYears: Number(age) || 0,
-                  tbsaPercent: Number(tbsa) || 0,
-                  mechanism,
-                  inhalationInjury: inhalation || inhalationInMechanisms,
-                }}
-                overrides={perPatientOverrides}
-                onChange={setPerPatientOverrides}
+            {additionalPatients.map((p, i) => (
+              <AdditionalPatientBlock
+                key={i}
+                index={i + 1}
+                patient={p}
+                onChange={(patch) => updateAdditionalPatient(i, patch)}
               />
-            )}
+            ))}
           </section>
 
           <Divider />
@@ -1095,7 +1119,7 @@ export function IntakeForm() {
             <div className="flex items-center gap-2">
               <SectionLabel>High-risk flags</SectionLabel>
               <span className="text-[11px] font-normal normal-case tracking-normal text-ink-400">
-                check all that apply
+                {Number(patientCount) > 1 ? "check all that apply · cohort-wide" : "check all that apply"}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -1246,187 +1270,89 @@ function Divider() {
   return <div aria-hidden className="h-px w-full bg-ink-100" />;
 }
 
-// Mass-casualty per-patient editor. Rendered only when patientCount > 1.
-// Each row defaults to the cohort template (age/TBSA/mechanism/inhalation
-// above); the user clicks "Customize" to expose per-patient inputs. Empty
-// rows submit with the template values, so an untouched cohort of N
-// produces identical behavior to the legacy single-profile path.
-interface PerPatientEditorProps {
-  patientCount: number;
-  template: {
-    ageYears: number;
-    tbsaPercent: number;
-    mechanism: string;
-    inhalationInjury: boolean;
-  };
-  overrides: Record<number, { ageYears?: number; tbsaPercent?: number; mechanism?: string; inhalationInjury?: boolean }>;
-  onChange: (
-    updater: (prev: Record<number, { ageYears?: number; tbsaPercent?: number; mechanism?: string; inhalationInjury?: boolean }>) =>
-      Record<number, { ageYears?: number; tbsaPercent?: number; mechanism?: string; inhalationInjury?: boolean }>,
-  ) => void;
-}
-
-function PerPatientEditor({ patientCount, template, overrides, onChange }: PerPatientEditorProps) {
-  function setField(
-    i: number,
-    field: "ageYears" | "tbsaPercent" | "mechanism" | "inhalationInjury",
-    value: number | string | boolean | undefined,
-  ) {
-    onChange((prev) => {
-      const next = { ...prev };
-      const entry = { ...(next[i] ?? {}) };
-      if (value === undefined || value === "") {
-        delete (entry as Record<string, unknown>)[field];
-      } else {
-        (entry as Record<string, unknown>)[field] = value;
-      }
-      if (Object.keys(entry).length === 0) {
-        delete next[i];
-      } else {
-        next[i] = entry;
-      }
-      return next;
-    });
-  }
-
-  function removeOverride(i: number) {
-    onChange((prev) => {
-      const next = { ...prev };
-      delete next[i];
-      return next;
-    });
-  }
-
-  function customize(i: number) {
-    onChange((prev) => {
-      if (prev[i]) return prev;
-      // Seed with template so the row shows non-empty inputs. The inputs
-      // mirror the cohort defaults; editing any field updates the override.
-      return {
-        ...prev,
-        [i]: {
-          ageYears: template.ageYears,
-          tbsaPercent: template.tbsaPercent,
-          mechanism: template.mechanism,
-          inhalationInjury: template.inhalationInjury,
-        },
-      };
-    });
-  }
-
+// One additional-patient block — rendered inline below Patient 1's fields
+// in the main Injury section when patientCount > 1. Each block captures the
+// minimum per-patient clinical inputs: age, TBSA, primary mechanism,
+// inhalation. Comorbidities are cohort-wide (entered once on the form
+// below) and intentionally not repeated here. Raw string inputs let the
+// user backspace through "0" without the value snapping back.
+function AdditionalPatientBlock({
+  index,
+  patient,
+  onChange,
+}: {
+  index: number;
+  patient: { age: string; tbsa: string; mechanism: (typeof MECHANISMS)[number]; inhalation: boolean };
+  onChange: (patch: Partial<{ age: string; tbsa: string; mechanism: (typeof MECHANISMS)[number]; inhalation: boolean }>) => void;
+}) {
   return (
-    <div className="grid gap-2 rounded-clinical border border-ink-100 bg-canvas-50/60 p-3">
-      <div className="flex items-baseline justify-between">
-        <div className="text-[12px] font-semibold uppercase tracking-eyebrow text-ink-500">
-          Patient profiles
-        </div>
-        <span className="text-[11px] text-ink-400">
-          each patient uses cohort defaults unless customized
+    <div className="grid gap-3 rounded-clinical border border-ink-100 bg-canvas-50/60 p-3">
+      <div className="flex items-center gap-2">
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink-900 text-[11px] font-bold text-white">
+          {index + 1}
         </span>
+        <span className="text-[13px] font-semibold text-ink-800">Patient {index + 1}</span>
       </div>
-      <div className="grid gap-2">
-        {Array.from({ length: patientCount }, (_, i) => i).map((i) => {
-          const o = overrides[i];
-          const active = Boolean(o);
-          const eff = {
-            ageYears: o?.ageYears ?? template.ageYears,
-            tbsaPercent: o?.tbsaPercent ?? template.tbsaPercent,
-            mechanism: (o?.mechanism ?? template.mechanism) as string,
-            inhalationInjury: o?.inhalationInjury ?? template.inhalationInjury,
-          };
-          return (
-            <div
-              key={i}
-              className={`rounded-lg border px-3 py-2 text-[13px] transition ${
-                active ? "border-emergency-200 bg-emergency-50/40" : "border-ink-100 bg-white"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink-900 text-[11px] font-bold text-white">
-                    {i + 1}
-                  </span>
-                  <span className="font-semibold text-ink-800">Patient {i + 1}</span>
-                  {!active && (
-                    <span className="text-[11px] text-ink-400">
-                      · {eff.ageYears}yo · {eff.tbsaPercent}% · {eff.mechanism}
-                      {eff.inhalationInjury ? " · inh" : ""}
-                    </span>
-                  )}
-                </div>
-                {active ? (
-                  <button
-                    type="button"
-                    onClick={() => removeOverride(i)}
-                    className="rounded-md border border-ink-200 bg-white px-2 py-1 text-[11px] font-semibold text-ink-600 hover:border-ink-300"
-                  >
-                    Reset to cohort
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => customize(i)}
-                    className="rounded-md border border-emergency-200 bg-white px-2 py-1 text-[11px] font-semibold text-emergency-700 hover:border-emergency-400"
-                  >
-                    Customize
-                  </button>
-                )}
-              </div>
-              {active && (
-                <div className="mt-2 grid gap-2 sm:grid-cols-4">
-                  <label className="flex flex-col gap-1 text-[11px] text-ink-500">
-                    Age (yrs)
-                    <input
-                      type="number"
-                      min={0}
-                      max={120}
-                      inputMode="numeric"
-                      value={eff.ageYears}
-                      onChange={(e) => setField(i, "ageYears", Number(e.target.value))}
-                      className="input py-1.5 text-[13px]"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-[11px] text-ink-500">
-                    TBSA (%)
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step="0.5"
-                      inputMode="decimal"
-                      value={eff.tbsaPercent}
-                      onChange={(e) => setField(i, "tbsaPercent", Number(e.target.value))}
-                      className="input py-1.5 text-[13px]"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-[11px] text-ink-500">
-                    Mechanism
-                    <select
-                      value={eff.mechanism}
-                      onChange={(e) => setField(i, "mechanism", e.target.value)}
-                      className="input py-1.5 text-[13px] capitalize"
-                    >
-                      {MECHANISMS.map((m) => (
-                        <option key={m} value={m} className="capitalize">
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex items-end gap-2 text-[12px] text-ink-700">
-                    <input
-                      type="checkbox"
-                      checked={eff.inhalationInjury}
-                      onChange={(e) => setField(i, "inhalationInjury", e.target.checked)}
-                      className="h-4 w-4 rounded border-ink-300 accent-emergency-600"
-                    />
-                    Inhalation
-                  </label>
-                </div>
-              )}
-            </div>
-          );
-        })}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-[1fr_1fr_auto]">
+        <Field label="Age" hint="yrs">
+          <input
+            type="number"
+            min={0}
+            max={120}
+            required
+            inputMode="numeric"
+            value={patient.age}
+            onChange={(e) => onChange({ age: e.target.value })}
+            className="input"
+          />
+        </Field>
+        <Field label="TBSA" hint="%">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step="0.5"
+            required
+            inputMode="decimal"
+            value={patient.tbsa}
+            onChange={(e) => onChange({ tbsa: e.target.value })}
+            className="input"
+          />
+        </Field>
+        <label className="flex min-h-[48px] cursor-pointer items-center gap-2 self-end rounded-clinical border border-ink-100 bg-white px-3 py-2 text-[13px]">
+          <input
+            type="checkbox"
+            checked={patient.inhalation}
+            onChange={(e) => onChange({ inhalation: e.target.checked })}
+            className="h-4 w-4 rounded border-ink-300 accent-emergency-600"
+          />
+          <span className="font-medium text-ink-900">Inhalation</span>
+        </label>
+      </div>
+      <div>
+        <div className="mb-2 text-[12px] font-semibold text-ink-700">Mechanism</div>
+        <div className="grid grid-cols-4 gap-2">
+          {MECHANISMS.map((m) => {
+            const active = patient.mechanism === m;
+            const Icon = MECHANISM_ICONS[m];
+            return (
+              <button
+                key={m}
+                type="button"
+                onClick={() => onChange({ mechanism: m, inhalation: m === "inhalation" ? true : patient.inhalation })}
+                aria-pressed={active}
+                className={`flex min-h-[56px] flex-col items-center justify-center gap-1 rounded-clinical border px-2 py-2 text-[12px] font-semibold capitalize transition ${
+                  active
+                    ? "border-emergency-400 bg-emergency-50 text-emergency-800 shadow-sm ring-1 ring-emergency-300"
+                    : "border-ink-100 bg-white text-ink-700 hover:border-ink-200 hover:bg-canvas-50"
+                }`}
+              >
+                <Icon aria-hidden className={`h-4 w-4 shrink-0 ${active ? "text-emergency-600" : "text-ink-400"}`} />
+                <span className="leading-tight">{m}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
