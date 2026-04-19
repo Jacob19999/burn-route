@@ -143,6 +143,16 @@ export async function detailedEstimate(
 
 export type { TransportCalculator, TransportEstimate };
 export { osrmRoute } from "./osrm.js";
-export { airTime, haversineNm, HEMS_CRUISE_KNOTS, HEMS_ACTIVATION_MIN, HEMS_LANDING_MIN } from "./air.js";
+export {
+  airTime,
+  haversineNm,
+  HEMS_CRUISE_KNOTS,
+  HEMS_ACTIVATION_MIN,
+  HEMS_GROUND_TO_LAUNCH_MIN,
+  HEMS_FLIGHT_SEGMENT_MIN,
+  HEMS_LANDING_MIN,
+  HEMS_HANDOFF_MIN,
+  HEMS_TOTAL_FIXED_MIN,
+} from "./air.js";
 export { nearestMetar, meetsHemsMinimums, type MetarSnapshot } from "./noaa.js";
 export { coveringBase, HEMS_BASES, type HemsBase } from "./hems.js";
