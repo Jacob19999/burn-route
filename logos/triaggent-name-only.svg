@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="90" viewBox="0 0 480 90">
+  <style>
+    .wm { fill: #111827; font-family: 'Arial Narrow', Impact, sans-serif; font-size: 72px; font-weight: 700; letter-spacing: 6px; }
+  </style>
+  <text class="wm" x="240" y="72" text-anchor="middle">TRIAGGENT</text>
+</svg>

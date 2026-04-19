@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="50" viewBox="0 0 480 50">
+  <style>
+    .tag { fill: #6B7280; font-family: 'Arial Narrow', Impact, sans-serif; font-size: 15px; letter-spacing: 5px; font-weight: 400; }
+  </style>
+  <text class="tag" x="240" y="32" text-anchor="middle">AI-POWERED EMS TRIAGE ROUTING</text>
+</svg>
