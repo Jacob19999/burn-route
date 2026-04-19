@@ -43,6 +43,21 @@ export const HEMS_BASES: HemsBase[] = [
   { id: "ma-bos", name: "Boston", operator: "Boston MedFlight", state: "MA", location: { lat: 42.36, lng: -71.06 }, radiusNm: HEMS_RADIUS_NM },
   { id: "la-nola", name: "New Orleans", operator: "Acadian Air Med", state: "LA", location: { lat: 29.96, lng: -90.08 }, radiusNm: HEMS_RADIUS_NM },
   { id: "al-mob", name: "Mobile", operator: "LifeSaver", state: "AL", location: { lat: 30.69, lng: -88.10 }, radiusNm: HEMS_RADIUS_NM },
+  // Upper Midwest — fills coverage gap for WI/MI/IL/MN/IN/OH where Great
+  // Lakes island ZIPs (e.g. 54246 Washington Island, 49950 Isle Royale)
+  // would otherwise be coverage-gated and silently routed by road/ferry.
+  { id: "wi-grb", name: "Green Bay", operator: "Eagle III (Aurora BayCare)", state: "WI", location: { lat: 44.51, lng: -88.02 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "wi-mke", name: "Milwaukee", operator: "Flight For Life", state: "WI", location: { lat: 43.04, lng: -87.91 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "wi-msn", name: "Madison", operator: "UW Med Flight", state: "WI", location: { lat: 43.07, lng: -89.40 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "wi-mfi", name: "Marshfield", operator: "Spirit Medical Transportation", state: "WI", location: { lat: 44.67, lng: -90.17 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "mi-mqt", name: "Marquette", operator: "UP Health System", state: "MI", location: { lat: 46.54, lng: -87.39 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "mi-grr", name: "Grand Rapids", operator: "Aero Med (Spectrum)", state: "MI", location: { lat: 42.97, lng: -85.67 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "mi-dtw", name: "Detroit", operator: "Survival Flight (U-M)", state: "MI", location: { lat: 42.33, lng: -83.05 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "mn-msp", name: "Minneapolis", operator: "Life Link III", state: "MN", location: { lat: 44.98, lng: -93.27 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "il-chi", name: "Chicago", operator: "UChicago Aeromedical", state: "IL", location: { lat: 41.79, lng: -87.60 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "in-ind", name: "Indianapolis", operator: "Lifeline (IU Health)", state: "IN", location: { lat: 39.77, lng: -86.16 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "oh-cle", name: "Cleveland", operator: "Metro Life Flight", state: "OH", location: { lat: 41.50, lng: -81.68 }, radiusNm: HEMS_RADIUS_NM },
+  { id: "oh-cvg", name: "Cincinnati", operator: "Air Care (UC)", state: "OH", location: { lat: 39.14, lng: -84.51 }, radiusNm: HEMS_RADIUS_NM },
 ];
 
 /**
