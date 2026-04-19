@@ -2736,7 +2736,7 @@ function TransportBreakdownTooltip({
             }
           />
           <div className="mt-2 border-t border-ink-100 pt-2 text-[11px] text-ink-500">
-            Source: OSRM · live traffic feed not wired (default green).
+            Source: OSRM.
           </div>
         </dl>
       ) : (
