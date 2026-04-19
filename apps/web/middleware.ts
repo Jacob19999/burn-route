@@ -1,36 +1,36 @@
 import type { NextRequest, NextFetchEvent } from "next/server";
 import { NextResponse } from "next/server";
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-// Demo-mode pass-through by default. When NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-// is set, dynamically load @clerk/nextjs/server's clerkMiddleware so Clerk
-// never touches the bundle in demo mode (see app/layout.tsx for the matching
-// pattern on the RSC side).
-//
-// When Clerk is enabled we gate the entire app behind a signed-in session.
-// Unauthenticated visits to any route — including the intake form at / —
-// redirect to the Clerk-hosted sign-in page, which bounces back to the
-// original URL after sign-in. Lambda endpoints at api.triaggent.com are
-// outside Clerk's purview (separate AWS deploy, different origin) so the
-// rank / capacity-refresh / render-documents APIs keep their own posture.
+// When NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY is unset we short-circuit to a
+// pass-through (demo mode). clerkMiddleware must be statically imported so
+// Next.js can detect it during middleware compilation; guarding its *call*
+// at runtime is enough to keep demo mode working.
 const CLERK_ENABLED = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 
-export default async function middleware(req: NextRequest, ev: NextFetchEvent) {
+const isPublic = createRouteMatcher([
+  "/sign-in(.*)",
+  "/sign-up(.*)",
+  "/clerk-(.*)",
+]);
+
+const withClerk = clerkMiddleware(async (auth, request) => {
+  if (!isPublic(request)) await auth.protect();
+});
+
+export default function middleware(req: NextRequest, ev: NextFetchEvent) {
   if (!CLERK_ENABLED) return NextResponse.next();
-  const { clerkMiddleware, createRouteMatcher } = await import("@clerk/nextjs/server");
-
-  // Anything matching isPublic bypasses the auth gate. Only Clerk's own auth
-  // plumbing belongs here — every Triaggent route requires sign-in.
-  const isPublic = createRouteMatcher([
-    "/sign-in(.*)",
-    "/sign-up(.*)",
-    "/clerk-(.*)",
-  ]);
-
-  return clerkMiddleware(async (auth, request) => {
-    if (!isPublic(request)) await auth.protect();
-  })(req, ev);
+  return withClerk(req, ev);
 }
 
 export const config = {
-  matcher: ["/((?!.*\\..*|_next).*)", "/", "/(api|trpc)(.*)"],
+  // Standard Clerk matcher: exclude _next internals and common static asset
+  // extensions, but still run middleware for paths with dots like
+  // /.well-known/* (otherwise auth() in the root layout errors because
+  // Clerk can't detect clerkMiddleware ran).
+  matcher: [
+    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    "/",
+    "/(api|trpc)(.*)",
+  ],
 };

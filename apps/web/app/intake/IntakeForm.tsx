@@ -101,6 +101,8 @@ export function IntakeForm() {
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [transferBusy, setTransferBusy] = useState(false);
+  const [geoBusy, setGeoBusy] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
 
   function patientLocationPayload() {
     if (mode === "zip") {
@@ -311,23 +313,48 @@ export function IntakeForm() {
   }
 
   function useMyLocation() {
-    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    setGeoError(null);
+    if (typeof window === "undefined" || !navigator.geolocation) {
+      setGeoError("Geolocation is not available in this browser.");
+      return;
+    }
+    if (!window.isSecureContext) {
+      setGeoError("Geolocation requires HTTPS.");
+      return;
+    }
+    setGeoBusy(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          const url = `https://geocoding.geo.census.gov/geocoder/geographies/coordinates?x=${pos.coords.longitude}&y=${pos.coords.latitude}&benchmark=Public_AR_Current&vintage=Current_Current&format=json`;
-          const r = await fetch(url);
-          const j = (await r.json()) as { result?: { geographies?: { "2020 Census ZIP Code Tabulation Areas"?: Array<{ GEOID: string }> } } };
-          const zipHit = j.result?.geographies?.["2020 Census ZIP Code Tabulation Areas"]?.[0]?.GEOID;
-          if (zipHit) {
+          // Proxy through our own API — the Census geocoder doesn't send
+          // CORS headers, so calling it directly from the browser fails.
+          const r = await fetch(
+            `/api/geo/zip-from-coords?lat=${pos.coords.latitude}&lng=${pos.coords.longitude}`,
+          );
+          if (!r.ok) throw new Error(`ZIP lookup HTTP ${r.status}`);
+          const j = (await r.json()) as { zip?: string | null };
+          if (j.zip) {
             setMode("zip");
-            setZip(zipHit);
+            setZip(j.zip);
             return;
           }
-        } catch { /* ignore */ }
+          setGeoError("No US ZIP found at your location — enter manually.");
+        } catch (err) {
+          setGeoError(`Lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+          setGeoBusy(false);
+        }
       },
-      () => {},
-      { enableHighAccuracy: false, timeout: 5000 },
+      (err) => {
+        setGeoBusy(false);
+        const msg =
+          err.code === err.PERMISSION_DENIED ? "Location permission denied."
+          : err.code === err.POSITION_UNAVAILABLE ? "Location unavailable."
+          : err.code === err.TIMEOUT ? "Location request timed out."
+          : err.message || "Could not get location.";
+        setGeoError(msg);
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60_000 },
     );
   }
 
@@ -361,11 +388,15 @@ export function IntakeForm() {
                 <button
                   type="button"
                   onClick={useMyLocation}
-                  className="min-h-[44px] rounded-md border border-slate-200 px-3 text-xs text-burn-700 hover:bg-slate-50"
+                  disabled={geoBusy}
+                  className="min-h-[44px] rounded-md border border-slate-200 px-3 text-xs text-burn-700 hover:bg-slate-50 disabled:opacity-60"
                 >
-                  use my location
+                  {geoBusy ? "locating…" : "use my location"}
                 </button>
               </div>
+              {geoError && (
+                <div className="text-xs text-red-600">{geoError}</div>
+              )}
               {splitZip && (
                 <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
                   <div className="font-semibold text-amber-900">

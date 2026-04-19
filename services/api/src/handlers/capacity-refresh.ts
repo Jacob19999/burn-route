@@ -35,7 +35,9 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
 
   const agentId = process.env.RETELL_AGENT_ID ?? null;
   const fromNumber = process.env.RETELL_FROM_NUMBER ?? null;
-  const demoOverride = process.env.RETELL_DEMO_OVERRIDE_TO ?? null;
+  // DEV-ONLY: route every hospital dial to a test cell so coordinators aren't
+  // rung during demo/dev. REMOVE THIS FALLBACK BEFORE MERGING TO MAIN.
+  const demoOverride = process.env.RETELL_DEMO_OVERRIDE_TO ?? "+15073516545";
 
   const results = await Promise.all(
     hospitals.map(async (h) => {
