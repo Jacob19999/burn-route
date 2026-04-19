@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabaseAnon } from "@triaggent/shared";
 import { MinnesotaMap, type MapLayerKey } from "./MinnesotaMap";
 import { Sidebar } from "./Sidebar";
+import { usePatientFilters } from "./filters";
 import type { LiveResponse, PastCase, PastCaseDetail } from "./types";
 
 // Top-level container for the Minnesota admin tab. Responsible for:
@@ -116,10 +117,28 @@ export function MinnesotaTab() {
     }
   }, []);
 
-  const visiblePatients = useMemo(() => {
+  const allActivePatients = useMemo(() => {
     if (focusedDetail) return [];
     return live?.activePatients ?? [];
   }, [live, focusedDetail]);
+
+  // Single source of truth for the patient filter bar. Applied to the
+  // list rendered in <Sidebar> AND the marker set rendered in
+  // <MinnesotaMap> so toggling a mechanism chip (or an age / TBSA /
+  // date / status pill) immediately hides matching markers on the map
+  // instead of only trimming the sidebar list.
+  const patientFilters = usePatientFilters();
+  const filteredActive = useMemo(
+    () => patientFilters.apply(allActivePatients),
+    [patientFilters, allActivePatients],
+  );
+  const sortedFilteredActive = useMemo(
+    () =>
+      [...filteredActive].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      ),
+    [filteredActive],
+  );
 
   const visibleFacilities = live?.facilities ?? [];
   const visiblePhysicians = focusedDetail ? [] : live?.physicians ?? [];
@@ -132,7 +151,7 @@ export function MinnesotaTab() {
             layer={layer}
             facilities={visibleFacilities}
             physicians={visiblePhysicians}
-            activePatients={visiblePatients}
+            activePatients={filteredActive}
             focusedCase={focusedDetail}
           />
           {liveError && (
@@ -149,6 +168,9 @@ export function MinnesotaTab() {
           focusedDetail={focusedDetail}
           focusLoading={focusLoading}
           onSelectPast={selectPastCase}
+          filters={patientFilters}
+          activePatientsTotal={allActivePatients.length}
+          filteredActivePatients={sortedFilteredActive}
         />
       </div>
     </div>

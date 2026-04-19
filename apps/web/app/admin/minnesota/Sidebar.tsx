@@ -1,9 +1,22 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { BEI_GRADIENT } from "./bei-colors";
 import type { MapLayerKey } from "./MinnesotaMap";
 import type { LivePatient, LiveResponse, PastCase, PastCaseDetail } from "./types";
+import {
+  AGE_OPTIONS,
+  DATE_OPTIONS,
+  MECHANISM_FILTER_OPTIONS,
+  STATUS_OPTIONS,
+  TBSA_OPTIONS,
+  type AgeFilter,
+  type DateFilter,
+  type MechanismFilter,
+  type PatientFilterState,
+  type StatusFilter,
+  type TbsaFilter,
+} from "./filters";
 
 interface Props {
   layer: MapLayerKey;
@@ -13,6 +26,12 @@ interface Props {
   focusedDetail: PastCaseDetail | null;
   focusLoading: boolean;
   onSelectPast: (caseId: string | null) => void;
+  // Patient-filter state is owned by MinnesotaTab — see filters.ts.
+  // Passing it in (vs keeping local state here) is what lets the same
+  // filter set drive both the sidebar list and the map markers.
+  filters: PatientFilterState;
+  activePatientsTotal: number;
+  filteredActivePatients: LivePatient[];
 }
 
 const LAYER_OPTIONS: Array<{ value: MapLayerKey; label: string }> = [
@@ -26,105 +45,6 @@ const LAYER_OPTIONS: Array<{ value: MapLayerKey; label: string }> = [
   { value: "off", label: "No overlay" },
 ];
 
-// Filter option values for the Active Patients section.
-type TbsaFilter = "any" | "lt10" | "10_19" | "20_29" | "gte30";
-type AgeFilter = "any" | "ped" | "adult" | "elderly";
-type DateFilter = "any" | "1h" | "24h" | "7d";
-type StatusFilter = "any" | "intake" | "routed";
-
-const MECHANISM_FILTER_OPTIONS = [
-  "flame",
-  "scald",
-  "chemical",
-  "electrical",
-  "contact",
-  "inhalation",
-  "other",
-] as const;
-type MechanismFilter = (typeof MECHANISM_FILTER_OPTIONS)[number];
-
-const TBSA_OPTIONS: Array<{ value: TbsaFilter; label: string }> = [
-  { value: "any", label: "Any TBSA" },
-  { value: "lt10", label: "< 10%" },
-  { value: "10_19", label: "10–19%" },
-  { value: "20_29", label: "20–29%" },
-  { value: "gte30", label: "≥ 30%" },
-];
-const AGE_OPTIONS: Array<{ value: AgeFilter; label: string }> = [
-  { value: "any", label: "Any age" },
-  { value: "ped", label: "Pediatric (<18)" },
-  { value: "adult", label: "Adult (18–64)" },
-  { value: "elderly", label: "Elderly (65+)" },
-];
-const DATE_OPTIONS: Array<{ value: DateFilter; label: string }> = [
-  { value: "any", label: "Any time" },
-  { value: "1h", label: "Last hour" },
-  { value: "24h", label: "Last 24h" },
-  { value: "7d", label: "Last 7 days" },
-];
-const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
-  { value: "any", label: "Any status" },
-  { value: "intake", label: "Awaiting plan" },
-  { value: "routed", label: "Plan confirmed" },
-];
-
-const DATE_WINDOW_MS: Record<Exclude<DateFilter, "any">, number> = {
-  "1h": 60 * 60 * 1000,
-  "24h": 24 * 60 * 60 * 1000,
-  "7d": 7 * 24 * 60 * 60 * 1000,
-};
-
-function matchesTbsa(v: number | null, f: TbsaFilter): boolean {
-  if (f === "any") return true;
-  if (v == null) return false;
-  switch (f) {
-    case "lt10":
-      return v < 10;
-    case "10_19":
-      return v >= 10 && v < 20;
-    case "20_29":
-      return v >= 20 && v < 30;
-    case "gte30":
-      return v >= 30;
-  }
-}
-
-function matchesAge(v: number | null, f: AgeFilter): boolean {
-  if (f === "any") return true;
-  if (v == null) return false;
-  switch (f) {
-    case "ped":
-      return v < 18;
-    case "adult":
-      return v >= 18 && v < 65;
-    case "elderly":
-      return v >= 65;
-  }
-}
-
-function matchesDate(createdAt: string, f: DateFilter, now: number): boolean {
-  if (f === "any") return true;
-  const t = new Date(createdAt).getTime();
-  if (!Number.isFinite(t)) return false;
-  return now - t <= DATE_WINDOW_MS[f];
-}
-
-// Mechanism filter: OR across the selection — a patient matches if ANY of
-// the case's mechanisms (primary or additional) is in the selected set.
-// Empty selection = no filter, matches everyone.
-function matchesMechanism(
-  primary: string | null,
-  additional: string[] | undefined,
-  selected: Set<MechanismFilter>,
-): boolean {
-  if (selected.size === 0) return true;
-  if (primary && selected.has(primary as MechanismFilter)) return true;
-  for (const m of additional ?? []) {
-    if (selected.has(m as MechanismFilter)) return true;
-  }
-  return false;
-}
-
 export function Sidebar({
   layer,
   onLayerChange,
@@ -133,56 +53,24 @@ export function Sidebar({
   focusedDetail,
   focusLoading,
   onSelectPast,
+  filters,
+  activePatientsTotal,
+  filteredActivePatients,
 }: Props) {
-  const activePatients = focusedDetail ? [] : live?.activePatients ?? [];
-
-  const [tbsaFilter, setTbsaFilter] = useState<TbsaFilter>("any");
-  const [ageFilter, setAgeFilter] = useState<AgeFilter>("any");
-  const [dateFilter, setDateFilter] = useState<DateFilter>("any");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("any");
-  const [mechanismFilter, setMechanismFilter] = useState<Set<MechanismFilter>>(
-    () => new Set(),
-  );
-
-  function toggleMechanismFilter(m: MechanismFilter) {
-    setMechanismFilter((prev) => {
-      const next = new Set(prev);
-      if (next.has(m)) next.delete(m);
-      else next.add(m);
-      return next;
-    });
-  }
-
-  const filteredActive: LivePatient[] = useMemo(() => {
-    const now = Date.now();
-    return activePatients
-      .filter((p) => matchesTbsa(p.tbsaPercent, tbsaFilter))
-      .filter((p) => matchesAge(p.ageYears, ageFilter))
-      .filter((p) => matchesDate(p.createdAt, dateFilter, now))
-      .filter((p) => (statusFilter === "any" ? true : p.status === statusFilter))
-      .filter((p) =>
-        matchesMechanism(p.mechanism, p.additionalMechanisms, mechanismFilter),
-      )
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-      );
-  }, [activePatients, tbsaFilter, ageFilter, dateFilter, statusFilter, mechanismFilter]);
-
-  const filtersActive =
-    tbsaFilter !== "any" ||
-    ageFilter !== "any" ||
-    dateFilter !== "any" ||
-    statusFilter !== "any" ||
-    mechanismFilter.size > 0;
-
-  function resetFilters() {
-    setTbsaFilter("any");
-    setAgeFilter("any");
-    setDateFilter("any");
-    setStatusFilter("any");
-    setMechanismFilter(new Set());
-  }
+  const {
+    tbsaFilter,
+    ageFilter,
+    dateFilter,
+    statusFilter,
+    mechanismFilter,
+    setTbsaFilter,
+    setAgeFilter,
+    setDateFilter,
+    setStatusFilter,
+    toggleMechanismFilter,
+    resetFilters,
+    filtersActive,
+  } = filters;
 
   const topCapacity = useMemo(() => {
     if (!live) return [];
@@ -303,8 +191,8 @@ export function Sidebar({
           <Section
             title={
               filtersActive
-                ? `Active Patients (${filteredActive.length} of ${activePatients.length})`
-                : `Active Patients (${activePatients.length})`
+                ? `Active Patients (${filteredActivePatients.length} of ${activePatientsTotal})`
+                : `Active Patients (${activePatientsTotal})`
             }
             sub={live?.physicians ? `${live.physicians.length} physicians online` : undefined}
           >
@@ -369,16 +257,16 @@ export function Sidebar({
                 </button>
               </div>
             )}
-            {activePatients.length === 0 && (
+            {activePatientsTotal === 0 && (
               <p className="text-xs text-slate-500">No active patients on the map.</p>
             )}
-            {activePatients.length > 0 && filteredActive.length === 0 && (
+            {activePatientsTotal > 0 && filteredActivePatients.length === 0 && (
               <p className="text-xs text-slate-500">
                 No active patients match the current filters.
               </p>
             )}
             <ul className="space-y-1.5">
-              {filteredActive.map((p) => (
+              {filteredActivePatients.map((p) => (
                 <li
                   key={p.caseId}
                   className="rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs"

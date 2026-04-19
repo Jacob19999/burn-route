@@ -107,6 +107,15 @@ a {
 .leaflet-container {
   background: rgb(var(--canvas));
   font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  /* Leaflet assigns z-index up to 800 to its internal panes / controls
+   * (tile 200, marker 600, popup 700, control 800). Without a local
+   * stacking context those numbers compete with the app's sticky header
+   * (z-30) and cause the minimap + route map to punch through the nav
+   * bar when scrolled. `isolation: isolate` scopes all leaflet z-indexes
+   * to the map container so they can never exceed surrounding chrome. */
+  isolation: isolate;
+  position: relative;
+  z-index: 0;
 }
 
 /* ------------------------------------------------------------------

@@ -6,6 +6,7 @@ import { resolveZip, splitZipEntry, type SplitZipOption } from "@triaggent/share
 import { deriveAirState } from "@triaggent/shared/air-state";
 import { buildPrenotifScript, type Mechanism } from "@triaggent/shared";
 import { MnTransferModal } from "./MnTransferModal";
+import { loadIntakeCache, saveIntakeCache, clearIntakeCache } from "./intakeCache";
 import {
   Card,
   Button,
@@ -280,6 +281,7 @@ export function IntakeForm() {
     return splitZipEntry(zip);
   }, [mode, zip]);
   useEffect(() => {
+    if (postHydrateGraceRef.current) return;
     setSplitZipChoice(null);
   }, [zip, mode]);
 
@@ -310,6 +312,7 @@ export function IntakeForm() {
   // *into* address mode so the previous ZIP-tab pin doesn't leak across.
   useEffect(() => {
     if (mode !== "address") return;
+    if (postHydrateGraceRef.current) return;
     setResolvedLoc(null);
     setAddrError(null);
   }, [mode, street, city, stateCode]);
@@ -466,6 +469,189 @@ export function IntakeForm() {
   const [transferBusy, setTransferBusy] = useState(false);
   const [geoBusy, setGeoBusy] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
+
+  // Persistence — hydrate cached intake state on first mount so a page
+  // refresh (or a forced re-login that kicks the user back to /intake)
+  // doesn't clobber an in-progress case. The ref gates the *write* effect
+  // below: until we've finished restoring, we must not overwrite cache
+  // with the default empty state. See intakeCache.ts for the schema.
+  const hydratedRef = useRef(false);
+  // Short window after hydration during which the input-driven "reset"
+  // effects (clear splitZipChoice, clear resolvedLoc in address mode)
+  // no-op. Those effects were designed around user typing, not state
+  // restoration — without this gate they'd immediately wipe the
+  // hydrated pin + split-zip selection on the render following mount.
+  const postHydrateGraceRef = useRef(false);
+  const [cacheSavedAt, setCacheSavedAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (hydratedRef.current) return;
+    const cached = loadIntakeCache();
+    if (!cached) {
+      hydratedRef.current = true;
+      return;
+    }
+    const f = cached.form;
+    if (f.mode === "zip" || f.mode === "address") setMode(f.mode);
+    if (typeof f.zip === "string") setZip(f.zip);
+    if (f.splitZipChoice) setSplitZipChoice(f.splitZipChoice as SplitZipOption);
+    if (typeof f.street === "string") setStreet(f.street);
+    if (typeof f.city === "string") setCity(f.city);
+    if (typeof f.stateCode === "string") setStateCode(f.stateCode);
+    if (f.resolvedLoc) setResolvedLoc(f.resolvedLoc);
+    if (typeof f.patientCount === "string") setPatientCount(f.patientCount);
+    if (typeof f.age === "string") setAge(f.age);
+    if (typeof f.tbsa === "string") setTbsa(f.tbsa);
+    if (Array.isArray(f.additionalPatients)) {
+      setAdditionalPatients(
+        f.additionalPatients.map((p) => ({
+          age: p.age ?? "",
+          tbsa: p.tbsa ?? "",
+          mechanism: (MECHANISMS as readonly string[]).includes(p.mechanism)
+            ? (p.mechanism as (typeof MECHANISMS)[number])
+            : "flame",
+          inhalation: Boolean(p.inhalation),
+          comorbidities: Array.isArray(p.comorbidities) ? p.comorbidities : [],
+        })),
+      );
+    }
+    if (f.mechanism && (MECHANISMS as readonly string[]).includes(f.mechanism)) {
+      setMechanism(f.mechanism as Mechanism);
+    }
+    if (Array.isArray(f.additionalMechanisms)) {
+      setAdditionalMechanisms(
+        f.additionalMechanisms.filter((m): m is Mechanism =>
+          (MECHANISMS as readonly string[]).includes(m),
+        ),
+      );
+    }
+    if (typeof f.inhalation === "boolean") setInhalation(f.inhalation);
+    if (Array.isArray(f.comorbidities)) setComorbidities(new Set(f.comorbidities));
+    if (cached.result) setResult(cached.result as RoutingRecommendation);
+    if (cached.caseSnapshot) setCaseSnapshot(cached.caseSnapshot as CaseSnapshot);
+    if (cached.docs) setDocs(cached.docs as DocumentsResponse);
+    if (typeof cached.confirmedHospitalId === "string") {
+      setConfirmedHospitalId(cached.confirmedHospitalId);
+    }
+    if (cached.confirmedTransportMode === "ground" || cached.confirmedTransportMode === "air") {
+      setConfirmedTransportMode(cached.confirmedTransportMode);
+    }
+    if (typeof cached.transferred === "boolean") setTransferred(cached.transferred);
+    setCacheSavedAt(cached.savedAt);
+    // Mark hydrated on the next tick so React commits the state setters
+    // before the write-effect fires and re-serializes them back out.
+    // The grace window covers the two or three dependent-effect passes
+    // triggered by the batch of setState calls above.
+    postHydrateGraceRef.current = true;
+    Promise.resolve().then(() => {
+      hydratedRef.current = true;
+    });
+    const graceTimer = setTimeout(() => {
+      postHydrateGraceRef.current = false;
+    }, 250);
+    return () => clearTimeout(graceTimer);
+  }, []);
+
+  // Write-through — any change to tracked state after hydration is
+  // flushed to localStorage on the next microtask. JSON.stringify is
+  // cheap at this payload size and a crash between keystrokes would
+  // lose at most one field, so no debounce is needed.
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    const savedAt = new Date().toISOString();
+    saveIntakeCache({
+      form: {
+        mode,
+        zip,
+        splitZipChoice,
+        street,
+        city,
+        stateCode,
+        resolvedLoc,
+        patientCount,
+        age,
+        tbsa,
+        additionalPatients,
+        mechanism,
+        additionalMechanisms,
+        inhalation,
+        comorbidities: Array.from(comorbidities),
+      },
+      result,
+      caseSnapshot,
+      docs,
+      confirmedHospitalId,
+      confirmedTransportMode,
+      transferred,
+    });
+    setCacheSavedAt(savedAt);
+  }, [
+    mode,
+    zip,
+    splitZipChoice,
+    street,
+    city,
+    stateCode,
+    resolvedLoc,
+    patientCount,
+    age,
+    tbsa,
+    additionalPatients,
+    mechanism,
+    additionalMechanisms,
+    inhalation,
+    comorbidities,
+    result,
+    caseSnapshot,
+    docs,
+    confirmedHospitalId,
+    confirmedTransportMode,
+    transferred,
+  ]);
+
+  // "New patient" — wipe the entire intake state (form fields, cached
+  // result, confirmation + transfer flags, docs) and purge localStorage
+  // so a physician taking a second patient starts fully clean without
+  // any residual selections from the previous case. Called from the
+  // Results header and the sticky mobile CTA area.
+  const resetAll = useCallback(() => {
+    if (pollStopRef.current) pollStopRef.current.stop = true;
+    pollStopRef.current = null;
+    setMode("zip");
+    setZip("");
+    setSplitZipChoice(null);
+    setStreet("");
+    setCity("");
+    setStateCode("");
+    setResolvedLoc(null);
+    setAddrBusy(false);
+    setAddrError(null);
+    setPatientCount("1");
+    setAge("");
+    setTbsa("");
+    setAdditionalPatients([]);
+    setMechanism("flame");
+    setAdditionalMechanisms([]);
+    setInhalation(false);
+    setComorbidities(new Set());
+    setResult(null);
+    setDocs(null);
+    setDocsLoading(false);
+    setDocsRegenerating(false);
+    setCaseSnapshot(null);
+    setMnModalFor(null);
+    setConfirmedHospitalId(null);
+    setConfirmedTransportMode(null);
+    setTransferred(false);
+    setConfirmError(null);
+    setError(null);
+    setGeoError(null);
+    setCacheSavedAt(null);
+    clearIntakeCache();
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, []);
 
   function patientLocationPayload() {
     // Prefer client-resolved coords — server short-circuits {lat,lng} without
@@ -1181,17 +1367,35 @@ export function IntakeForm() {
           {/* Desktop submit row */}
           <div className="hidden items-center justify-between border-t border-ink-100 pt-5 md:flex">
             <p className="text-[12px] text-ink-400">
-              No patient identifiers required · Tab to navigate · Enter to submit
+              {result
+                ? "Showing cached recommendation — edit inputs and re-run, or start a new patient."
+                : "No patient identifiers required · Tab to navigate · Enter to submit"}
             </p>
-            <Button
-              type="submit"
-              disabled={!canSubmit}
-              variant="emergency"
-              size="lg"
-              trailingIcon={<ArrowRightIcon className="h-5 w-5" />}
-            >
-              {loading ? "Ranking…" : "Run triage recommendation"}
-            </Button>
+            <div className="flex items-center gap-2">
+              {result && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="lg"
+                  onClick={resetAll}
+                >
+                  New patient
+                </Button>
+              )}
+              <Button
+                type="submit"
+                disabled={!canSubmit}
+                variant="emergency"
+                size="lg"
+                trailingIcon={<ArrowRightIcon className="h-5 w-5" />}
+              >
+                {loading
+                  ? "Ranking…"
+                  : result
+                    ? "Re-run recommendations"
+                    : "Run triage recommendation"}
+              </Button>
+            </div>
           </div>
         </Card>
 
@@ -1212,16 +1416,33 @@ export function IntakeForm() {
               </Badge>
             )}
           </div>
-          <Button
-            type="submit"
-            variant="emergency"
-            size="lg"
-            fullWidth
-            disabled={!canSubmit}
-            trailingIcon={<ArrowRightIcon className="h-5 w-5" />}
-          >
-            {loading ? "Ranking…" : "Run triage recommendation"}
-          </Button>
+          <div className={result ? "flex gap-2" : ""}>
+            {result && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                onClick={resetAll}
+                className="shrink-0"
+              >
+                New patient
+              </Button>
+            )}
+            <Button
+              type="submit"
+              variant="emergency"
+              size="lg"
+              fullWidth
+              disabled={!canSubmit}
+              trailingIcon={<ArrowRightIcon className="h-5 w-5" />}
+            >
+              {loading
+                ? "Ranking…"
+                : result
+                  ? "Re-run"
+                  : "Run triage recommendation"}
+            </Button>
+          </div>
         </div>
       </form>
 
@@ -1254,9 +1475,11 @@ export function IntakeForm() {
           confirmBusy={confirmBusy}
           transferBusy={transferBusy}
           confirmError={confirmError}
+          cachedAt={cacheSavedAt}
           onConfirm={confirmPlan}
           onTransfer={markTransferred}
           onBeginMnTransfer={(c) => setMnModalFor(c)}
+          onReset={resetAll}
         />
       )}
 
@@ -1305,6 +1528,31 @@ interface CaseSnapshot {
 
 function Divider() {
   return <div aria-hidden className="h-px w-full bg-ink-100" />;
+}
+
+// Compact relative-time label for the cached-at timestamp shown next to
+// the Results header. Auto-updates every 30s while the tab is visible so
+// a physician returning after a coffee break sees "4 minutes ago" rather
+// than a frozen "just now". Falls back to the ISO timestamp for the
+// first paint / SSR so there's no hydration mismatch.
+function CachedAgo({ iso }: { iso: string | null }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((n) => n + 1), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  if (!iso) return <>just now</>;
+  const when = new Date(iso).getTime();
+  if (!Number.isFinite(when)) return <>just now</>;
+  const secs = Math.max(0, Math.round((Date.now() - when) / 1000));
+  if (secs < 30) return <>just now</>;
+  if (secs < 60) return <>{secs}s ago</>;
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return <>{mins} min{mins === 1 ? "" : "s"} ago</>;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return <>{hrs} hr{hrs === 1 ? "" : "s"} ago</>;
+  const days = Math.round(hrs / 24);
+  return <>{days} day{days === 1 ? "" : "s"} ago</>;
 }
 
 // One additional-patient block — rendered inline below Patient 1's fields
@@ -1958,9 +2206,11 @@ interface ResultsProps {
   confirmBusy: boolean;
   transferBusy: boolean;
   confirmError: string | null;
+  cachedAt: string | null;
   onConfirm: (hospitalId: string, mode: "ground" | "air") => void;
   onTransfer: () => void;
   onBeginMnTransfer: (c: RankedCandidate) => void;
+  onReset: () => void;
 }
 
 function Results({
@@ -1977,9 +2227,11 @@ function Results({
   confirmBusy,
   transferBusy,
   confirmError,
+  cachedAt,
   onConfirm,
   onTransfer,
   onBeginMnTransfer,
+  onReset,
 }: ResultsProps) {
   const banner = tierBanner(result.tier);
   // When the physician overrides and confirms a backup center, promote it
@@ -2001,7 +2253,7 @@ function Results({
   const abaNotMet = aba?.met === false;
   return (
     <div id="triaggent-results" className="space-y-5 scroll-mt-8">
-      <div className="flex items-baseline justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <SectionLabel tone="accent">Recommendation</SectionLabel>
           <h2 className="mt-1 font-display text-[22px] font-semibold tracking-tight text-ink-900 md:text-[26px]">
@@ -2012,10 +2264,26 @@ function Results({
               Meets ABA criteria: <span className="text-ink-700">{aba.triggers.join(", ")}</span>
             </div>
           )}
+          <div className="mt-1 text-[11px] text-ink-400">
+            Case <span className="font-mono text-ink-600">{result.caseId.slice(0, 8)}</span>
+            {" · generated "}
+            <CachedAgo iso={cachedAt ?? result.generatedAt} />
+            {" · saved locally"}
+          </div>
         </div>
-        <Badge tone={result.tier.charAt(0) === "A" ? "go" : result.tier.charAt(0) === "D" ? "stop" : "warn"}>
-          Tier {result.tier}
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Badge tone={result.tier.charAt(0) === "A" ? "go" : result.tier.charAt(0) === "D" ? "stop" : "warn"}>
+            Tier {result.tier}
+          </Badge>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onReset}
+          >
+            New patient
+          </Button>
+        </div>
       </div>
 
       {banner && (
