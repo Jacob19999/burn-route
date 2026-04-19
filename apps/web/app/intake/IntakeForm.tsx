@@ -2921,19 +2921,12 @@ function SignalSourceRow({
 }) {
   const toneClass =
     tone === "go" ? "text-go-700/80" : tone === "stop" ? "text-stop-700/80" : "text-warn-700/80";
-  const freshness = observedAt ? formatRelativeFreshness(observedAt) : null;
   const isTinyFish = sourceKey === "tinyfish";
   return (
     <div className={`mt-1 border-t border-ink-100/60 pt-1 text-[10px] leading-tight ${toneClass}`}>
       <div>
         <span className="font-semibold uppercase tracking-eyebrow">Signal:</span> {source}
-        {freshness && (
-          <>
-            {" · "}
-            <span className="tabular-nums">refreshed {freshness}</span>
-            {isTinyFish ? " by TinyFish scraper" : null}
-          </>
-        )}
+        {isTinyFish ? " · TinyFish scraper" : null}
       </div>
       {isTinyFish && (
         <div className="opacity-80">Source dashboard refreshes daily (WI DHS, 10am CT weekdays)</div>
@@ -3119,7 +3112,6 @@ function BackupCard({
         : null;
   const confidencePct = Math.round((c.capacityConfidence ?? 0) * 100);
   const signal = signalSourceLabel(c.capacitySource);
-  const signalFreshness = c.capacityObservedAt ? formatRelativeFreshness(c.capacityObservedAt) : null;
   const signalIsTinyFish = c.capacitySource === "tinyfish";
 
   return (
@@ -3176,13 +3168,7 @@ function BackupCard({
               )}
               <span>
                 <span className="font-semibold uppercase tracking-eyebrow">Signal:</span> {signal}
-                {signalFreshness && (
-                  <>
-                    {" · "}
-                    <span className="tabular-nums">refreshed {signalFreshness}</span>
-                    {signalIsTinyFish ? " by TinyFish scraper" : null}
-                  </>
-                )}
+                {signalIsTinyFish ? " · TinyFish scraper" : null}
               </span>
               <span className="tabular-nums">
                 <span className="font-semibold uppercase tracking-eyebrow">Confidence:</span>{" "}
