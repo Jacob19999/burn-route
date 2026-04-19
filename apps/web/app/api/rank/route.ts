@@ -130,7 +130,7 @@ export async function POST(req: Request) {
     type CapSource = "cache" | "tinyfish" | "retell" | "manual" | "stale";
     let caps = new Map<
       string,
-      { available: string; confidence: number; bedsAvailable: number | null; source: CapSource }
+      { available: string; confidence: number; bedsAvailable: number | null; source: CapSource; observedAt: string }
     >();
     if (ids.length) {
       const { data } = await supabaseService()
@@ -146,6 +146,7 @@ export async function POST(req: Request) {
           confidence: Number(row.confidence ?? 0),
           bedsAvailable: row.beds_available == null ? null : Number(row.beds_available),
           source: ((row.source as string) ?? "cache") as CapSource,
+          observedAt: row.observed_at as string,
         });
       }
     }
@@ -161,6 +162,7 @@ export async function POST(req: Request) {
         bedsSufficient,
         callToConfirm: !hit || bedsSufficient === false,
         capacitySource: hit?.source ?? "unknown",
+        capacityObservedAt: hit?.observedAt,
       };
     });
 

@@ -81,6 +81,7 @@ interface RankedCandidate {
   callToConfirm?: boolean;
   // Polled-updated fields (Case 2 live-call flow).
   capacitySource?: string;       // "cache" | "tinyfish" | "retell" | "stale"
+  capacityObservedAt?: string;   // ISO; drives the "refreshed N min ago" subline.
   capacityCallState?: "idle" | "calling" | "resolved";
 }
 
@@ -495,7 +496,7 @@ export function IntakeForm() {
       if (Date.now() - started > DEADLINE_MS) return;
       try {
         const res = await fetch(`${apiBase}/capacity?hospitalIds=${encodeURIComponent(hospitalIds.join(","))}`);
-        const json = (await res.json()) as { signals?: Array<{ hospital_id: string; available?: string; source?: string; beds_available?: number | null; confidence?: number }> };
+        const json = (await res.json()) as { signals?: Array<{ hospital_id: string; available?: string; source?: string; beds_available?: number | null; confidence?: number; observed_at?: string }> };
         if (stopHandle.stop) return;
         const byHid = new Map((json.signals ?? []).map((s) => [s.hospital_id, s]));
         setResult((prev) => {
@@ -521,6 +522,7 @@ export function IntakeForm() {
               bedsAvailable: newBeds,
               bedsSufficient: newSufficient,
               capacitySource: s.source ?? c.capacitySource,
+              capacityObservedAt: s.observed_at ?? c.capacityObservedAt,
               capacityCallState: "resolved" as const,
               callToConfirm: false,
             };
@@ -2790,13 +2792,15 @@ function CapacityStat({ candidate: c, patientCount }: { candidate: RankedCandida
   // (typically "stale" or "unknown") that dispatchers want to see.
   const confidencePct = Math.round((c.capacityConfidence ?? 0) * 100);
   const sourceLabel = signalSourceLabel(c.capacitySource);
+  const sourceKey = c.capacitySource;
+  const observedAt = c.capacityObservedAt;
   if (c.capacityCallState === "calling") {
     return (
       <div className="flex flex-col gap-1">
         <div className="text-[11px] font-bold uppercase tracking-eyebrow text-warn-700">Capacity</div>
         <div className="font-display text-[18px] font-semibold text-warn-700">Calling…</div>
         <span className="text-[11px] text-warn-700">via Retell AI</span>
-        <SignalSourceRow source="Retell call-back" confidencePct={confidencePct} tone="warn" />
+        <SignalSourceRow source="Retell call-back" sourceKey="retell" confidencePct={confidencePct} tone="warn" />
       </div>
     );
   }
@@ -2816,7 +2820,13 @@ function CapacityStat({ candidate: c, patientCount }: { candidate: RankedCandida
         <span className={`text-[11px] ${sufficient ? "text-go-700" : "text-stop-700"}`}>
           {sufficient ? (patientCount > 1 ? `${patientCount} needed` : "available") : `${patientCount} needed — short`}
         </span>
-        <SignalSourceRow source={sourceLabel} confidencePct={confidencePct} tone={sufficient ? "go" : "stop"} />
+        <SignalSourceRow
+          source={sourceLabel}
+          sourceKey={sourceKey}
+          observedAt={observedAt}
+          confidencePct={confidencePct}
+          tone={sufficient ? "go" : "stop"}
+        />
       </div>
     );
   }
@@ -2826,7 +2836,7 @@ function CapacityStat({ candidate: c, patientCount }: { candidate: RankedCandida
         <div className="text-[11px] font-bold uppercase tracking-eyebrow text-go-700">Confidence</div>
         <Stat value={confidencePct} unit="%" tone="go" />
         <span className="text-[11px] text-go-700">beds available</span>
-        <SignalSourceRow source={sourceLabel} tone="go" />
+        <SignalSourceRow source={sourceLabel} sourceKey={sourceKey} observedAt={observedAt} tone="go" />
       </div>
     );
   }
@@ -2835,7 +2845,13 @@ function CapacityStat({ candidate: c, patientCount }: { candidate: RankedCandida
       <div className="flex flex-col gap-1">
         <div className="text-[11px] font-bold uppercase tracking-eyebrow text-stop-700">Capacity</div>
         <div className="font-display text-[18px] font-semibold text-stop-700">No beds</div>
-        <SignalSourceRow source={sourceLabel} confidencePct={confidencePct} tone="stop" />
+        <SignalSourceRow
+          source={sourceLabel}
+          sourceKey={sourceKey}
+          observedAt={observedAt}
+          confidencePct={confidencePct}
+          tone="stop"
+        />
       </div>
     );
   }
@@ -2844,7 +2860,13 @@ function CapacityStat({ candidate: c, patientCount }: { candidate: RankedCandida
       <div className="text-[11px] font-bold uppercase tracking-eyebrow text-warn-700">Capacity</div>
       <div className="font-display text-[18px] font-semibold text-warn-700">Confirm</div>
       <span className="text-[11px] text-warn-700">call to confirm</span>
-      <SignalSourceRow source={sourceLabel} confidencePct={confidencePct} tone="warn" />
+      <SignalSourceRow
+        source={sourceLabel}
+        sourceKey={sourceKey}
+        observedAt={observedAt}
+        confidencePct={confidencePct}
+        tone="warn"
+      />
     </div>
   );
 }
@@ -2862,22 +2884,44 @@ function CapabilityScoreStat({ score }: { score: number }) {
 // Spec §3.3 — dispatcher needs to see where a capacity signal came from
 // (State dashboard API / TinyFish / Retell / Cache). Tiny two-line block
 // slotted at the bottom of any capacity cell; tone matches the parent.
+//
+// When `observedAt` is present the row also surfaces a "refreshed N min ago"
+// subline so dispatchers can tell at a glance whether the signal is fresh
+// within the 30-min TTL. For TinyFish rows we add a small "source refreshes
+// daily" hint because e.g. the WI DHS dashboard only updates once per weekday
+// at 10am CDT — the scrape timestamp is newer than the underlying data.
 function SignalSourceRow({
   source,
+  sourceKey,
+  observedAt,
   confidencePct,
   tone,
 }: {
   source: string;
+  sourceKey?: string;
+  observedAt?: string;
   confidencePct?: number;
   tone: "go" | "warn" | "stop";
 }) {
   const toneClass =
     tone === "go" ? "text-go-700/80" : tone === "stop" ? "text-stop-700/80" : "text-warn-700/80";
+  const freshness = observedAt ? formatRelativeFreshness(observedAt) : null;
+  const isTinyFish = sourceKey === "tinyfish";
   return (
     <div className={`mt-1 border-t border-ink-100/60 pt-1 text-[10px] leading-tight ${toneClass}`}>
       <div>
         <span className="font-semibold uppercase tracking-eyebrow">Signal:</span> {source}
+        {freshness && (
+          <>
+            {" · "}
+            <span className="tabular-nums">refreshed {freshness}</span>
+            {isTinyFish ? " by TinyFish scraper" : null}
+          </>
+        )}
       </div>
+      {isTinyFish && (
+        <div className="opacity-80">Source dashboard refreshes daily (WI DHS, 10am CT weekdays)</div>
+      )}
       {typeof confidencePct === "number" && (
         <div>
           <span className="font-semibold uppercase tracking-eyebrow">Confidence:</span>{" "}
@@ -2886,6 +2930,22 @@ function SignalSourceRow({
       )}
     </div>
   );
+}
+
+// Humanized "N min / hr / day ago" for the signal freshness subline. Kept
+// simple — seconds collapse to "just now", >24h collapses to days to keep
+// the row short. Returns null for missing / invalid input.
+function formatRelativeFreshness(iso: string): string | null {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return null;
+  const secs = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (secs < 45) return "just now";
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} hr${hrs === 1 ? "" : "s"} ago`;
+  const days = Math.round(hrs / 24);
+  return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
 // Spec §4 "Output States" chip — tells the dispatcher why the ranker
@@ -3043,6 +3103,8 @@ function BackupCard({
         : null;
   const confidencePct = Math.round((c.capacityConfidence ?? 0) * 100);
   const signal = signalSourceLabel(c.capacitySource);
+  const signalFreshness = c.capacityObservedAt ? formatRelativeFreshness(c.capacityObservedAt) : null;
+  const signalIsTinyFish = c.capacitySource === "tinyfish";
 
   return (
     <Card
@@ -3098,12 +3160,24 @@ function BackupCard({
               )}
               <span>
                 <span className="font-semibold uppercase tracking-eyebrow">Signal:</span> {signal}
+                {signalFreshness && (
+                  <>
+                    {" · "}
+                    <span className="tabular-nums">refreshed {signalFreshness}</span>
+                    {signalIsTinyFish ? " by TinyFish scraper" : null}
+                  </>
+                )}
               </span>
               <span className="tabular-nums">
                 <span className="font-semibold uppercase tracking-eyebrow">Confidence:</span>{" "}
                 {confidencePct}%
               </span>
             </div>
+            {signalIsTinyFish && (
+              <div className="mt-0.5 text-[10px] leading-tight text-ink-400">
+                Source dashboard refreshes daily (WI DHS, 10am CT weekdays)
+              </div>
+            )}
           </div>
         </div>
       </div>

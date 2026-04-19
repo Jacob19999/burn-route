@@ -190,6 +190,11 @@ export interface RankedCandidate {
   // "Signal source" row spec §3.3 requires. "unknown" when no signal row
   // exists (UI renders "call to confirm").
   capacitySource?: "cache" | "tinyfish" | "retell" | "manual" | "stale" | "unknown";
+  // ISO timestamp of the most recent capacity_signals.observed_at for this
+  // hospital. The UI renders a "refreshed N min ago" subline so dispatchers
+  // can tell at a glance whether a TinyFish / Retell signal is fresh or
+  // going stale inside its 30-min TTL window.
+  capacityObservedAt?: string;
 }
 
 // ABA referral-criteria verdict for the case. "Met" means at least one

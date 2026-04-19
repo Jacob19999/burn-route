@@ -35,6 +35,7 @@ interface CapacityHit {
   confidence: number;
   bedsAvailable: number | null;
   source: string;
+  observedAt: string;
 }
 
 async function lookupCapacitySignals(hospitalIds: string[]): Promise<Map<string, CapacityHit>> {
@@ -53,6 +54,7 @@ async function lookupCapacitySignals(hospitalIds: string[]): Promise<Map<string,
       confidence: Number(row.confidence ?? 0),
       bedsAvailable: row.beds_available == null ? null : Number(row.beds_available),
       source: (row.source as string) ?? "cache",
+      observedAt: row.observed_at as string,
     });
   }
   return out;
@@ -181,6 +183,7 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
         capacityConfidence: hit?.confidence ?? 0,
         capacityAvailable: hit?.available ?? "unknown",
         capacitySource: hit?.source,
+        capacityObservedAt: hit?.observedAt,
         bedsAvailable: beds,
         bedsSufficient,
         callToConfirm: !hit || bedsSufficient === false,
