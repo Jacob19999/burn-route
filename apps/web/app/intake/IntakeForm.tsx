@@ -2926,7 +2926,6 @@ function SignalSourceRow({
     <div className={`mt-1 border-t border-ink-100/60 pt-1 text-[10px] leading-tight ${toneClass}`}>
       <div>
         <span className="font-semibold uppercase tracking-eyebrow">Signal:</span> {source}
-        {isTinyFish ? " · TinyFish scraper" : null}
       </div>
       {isTinyFish && (
         <div className="opacity-80">Source dashboard refreshes daily (WI DHS, 10am CT weekdays)</div>
@@ -3168,7 +3167,6 @@ function BackupCard({
               )}
               <span>
                 <span className="font-semibold uppercase tracking-eyebrow">Signal:</span> {signal}
-                {signalIsTinyFish ? " · TinyFish scraper" : null}
               </span>
               <span className="tabular-nums">
                 <span className="font-semibold uppercase tracking-eyebrow">Confidence:</span>{" "}
