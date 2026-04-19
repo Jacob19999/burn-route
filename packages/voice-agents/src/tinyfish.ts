@@ -1,23 +1,32 @@
 // TinyFish Agent API client for state capacity dashboard scraping.
-// Per Triaggent.md L551-L552: "Identify three public state capacity dashboards
-// (Texas, California, New York) for TinyFish" and write results to
-// `capacity_signals` with 30-min TTL.
+// Per Triaggent.md L551-L552 and Transport and Pirortization Spec Final.md §3.3:
+// TinyFish sits at Tier-2 in the capacity cascade (cache → TinyFish → Retell →
+// "call to confirm"), writing results into `capacity_signals` with a 30-min TTL.
 //
 // ─────────────────────────────────────────────────────────────────────────
-//  DISABLED 2026-04-18 — post-COVID the public state-dashboard landscape
-//  fragmented badly (see research note below). Most states retired their
-//  live per-hospital feeds; only NY / FL-AHCA / MA still publish with
-//  enough cadence to matter. The TinyFish code works but the data we get
-//  back is inconsistent, which is making demo capacity badges unreliable.
+//  WI-ONLY TIER-2 (re-enabled 2026-04-19)
 //
-//  For now we rely on:
-//    (a) pre-seeded capacity_signals from scripts/prep-demo.ts, and
-//    (b) Retell outbound calls as the live fallback.
+//  Post-COVID, the public state-dashboard landscape fragmented badly. Most
+//  states retired their live per-hospital feeds. The MD originally called
+//  for TX/CA/NY targets but those returned inconsistent data and were
+//  gated off for weeks. After a directory audit (see user research note
+//  dated 2026-04-19), the only dashboard with enough cadence and content
+//  to drive a real Tier-2 signal is:
 //
-//  To re-enable: flip TINYFISH_DISABLED to false. The whole pipeline
-//  (sweep script, ingest helper, capacity-worker Lambda) reads this flag.
+//    https://www.dhs.wisconsin.gov/preparedness/hospital-capacity.htm
+//
+//  Wisconsin DHS publishes hospital capacity signals daily at 10am CDT
+//  on weekdays — adult/pediatric staffed inpatient bed occupancy, ED
+//  boarders, post-acute discharge bottlenecks. The data is REGIONAL, not
+//  burn-specific and not per-hospital, so we fan each scrape out to the
+//  three ABA-verified Wisconsin burn centers with lower confidence
+//  (0.35) and leave Retell as the final burn-bed confirmation step.
+//
+//  To disable again (e.g. if the DHS page structure changes): flip
+//  TINYFISH_DISABLED to true. The whole pipeline (sweep script, ingest
+//  helper, capacity-worker Lambda) reads this flag.
 // ─────────────────────────────────────────────────────────────────────────
-export const TINYFISH_DISABLED = true;
+export const TINYFISH_DISABLED = false;
 
 // Host is still agent.tinyfish.ai. Endpoint path migrated from /v1/runs
 // (deprecated, now returns 405) to /v1/automation/run (sync) or
@@ -140,9 +149,9 @@ function normalizeStatus(s: string | undefined): TinyFishRunResult["status"] {
   return "failed";
 }
 
-// The three state dashboards per MD. URLs chosen for availability of some
-// public hospital/bed data — when real capacity isn't posted publicly the agent
-// returns an empty list and the cascade falls through to Retell.
+// Only one state dashboard is live Tier-2 right now — Wisconsin DHS. When a
+// scrape produces no usable rows, the cascade falls through to Retell per
+// Transport and Pirortization Spec Final.md §3.3.
 export interface StateCapacitySource {
   state: string;
   url: string;
@@ -151,24 +160,226 @@ export interface StateCapacitySource {
 
 export const STATE_CAPACITY_SOURCES: StateCapacitySource[] = [
   {
-    state: "TX",
-    url: "https://www.dshs.texas.gov/ems-trauma-systems/trauma-service-areas/trauma-service-area-q-strac",
+    state: "WI",
+    url: "https://www.dhs.wisconsin.gov/preparedness/hospital-capacity.htm",
     goal:
-      "For each designated burn center or Level 1 trauma center listed on this page or its linked regional dashboards, return an array of objects with fields: name (string), address (string), burn_beds_available (number or null), contact_phone (string or null), observed_at (ISO timestamp). If no live bed counts are present, return the list with burn_beds_available = null.",
-  },
-  {
-    state: "CA",
-    // The CHHS dataset search page is an index of datasets, not a hospital
-    // roster — switched to the Licensed & Certified Healthcare Facilities
-    // listing which actually enumerates hospitals.
-    url: "https://data.chhs.ca.gov/dataset/profiles-of-california-s-acute-care-hospitals",
-    goal:
-      "Identify every ABA-verified burn center, Level 1 trauma center, or Level 2 trauma center in California listed on this page or its linked facility roster. Return an array of objects with fields: name, address (city + state), county (if shown), contact_phone (if shown), staffed_beds (number or null), icu_beds_available (number or null).",
-  },
-  {
-    state: "NY",
-    url: "https://www.health.ny.gov/statistics/sparcs/",
-    goal:
-      "Locate the most recent New York State hospital bed availability report linked from this page. Return for each hospital: name, county, certified_beds (number), icu_beds_available (number or null), report_date (ISO date).",
+      [
+        "Go to the Wisconsin DHS Hospital Capacity dashboard and extract the latest hospital capacity signals from the dashboard/tabs/linked regional views.",
+        "Return a single JSON array (no prose, no markdown fences). Each array element must be an object with these fields:",
+        "- report_date: ISO date string (latest reporting date shown on the page).",
+        "- region: string (HERC / DHS region label shown on the row, or \"statewide\" if only statewide totals are visible).",
+        "- granularity: \"regional\" if the row represents an aggregated region/state, \"hospital\" if a specific hospital row is visible.",
+        "- hospital_name: string or null (only populated when granularity is \"hospital\").",
+        "- adult_bed_occupancy_pct: number (0-100) or null — adult staffed inpatient bed occupancy.",
+        "- pediatric_bed_occupancy_pct: number (0-100) or null — pediatric staffed inpatient bed occupancy.",
+        "- ed_boarders: integer or null — admissions held in the ED due to lack of an inpatient bed.",
+        "- capacity_strain: boolean — true when the dashboard explicitly flags limited bed availability / capacity strain for this row.",
+        "If only regional rows are visible, return region-level rows and set granularity = \"regional\".",
+      ].join("\n"),
   },
 ];
+
+// ─────────────────────────────────────────────────────────────────────────
+// Shared ingest: normalize a TinyFish scrape into capacity_signals rows.
+// Invoked from scripts/run-tinyfish-sweep.ts, scripts/ingest-tinyfish-runs.ts,
+// and services/capacity-worker/src/index.ts so the WI regional fan-out logic
+// lives in exactly one place.
+// ─────────────────────────────────────────────────────────────────────────
+import { supabaseService } from "@triaggent/shared";
+
+export interface ScrapedRow {
+  // Regional/state-level fields (WI DHS).
+  report_date?: string | null;
+  region?: string | null;
+  granularity?: "regional" | "hospital" | null;
+  adult_bed_occupancy_pct?: number | null;
+  pediatric_bed_occupancy_pct?: number | null;
+  ed_boarders?: number | null;
+  capacity_strain?: boolean | null;
+  // Per-hospital fields (kept for forward compatibility with future feeds).
+  hospital_name?: string | null;
+  name?: string | null;
+  address?: string | null;
+  contact_phone?: string | null;
+  burn_beds_available?: number | null;
+  icu_beds_available?: number | null;
+  staffed_beds?: number | null;
+}
+
+type Availability = "available" | "full" | "unknown";
+
+function deriveRegionalAvailability(row: ScrapedRow): { available: Availability; confidence: number } {
+  const adult = typeof row.adult_bed_occupancy_pct === "number" ? row.adult_bed_occupancy_pct : null;
+  const peds = typeof row.pediatric_bed_occupancy_pct === "number" ? row.pediatric_bed_occupancy_pct : null;
+  const boarders = typeof row.ed_boarders === "number" ? row.ed_boarders : null;
+  const strain = row.capacity_strain === true;
+
+  const strained = strain || (boarders != null && boarders > 0) || (adult != null && adult >= 95);
+  if (strained) return { available: "full", confidence: 0.35 };
+  if (adult != null || peds != null || boarders != null) return { available: "available", confidence: 0.35 };
+  return { available: "unknown", confidence: 0.2 };
+}
+
+function deriveHospitalAvailability(row: ScrapedRow): { available: Availability; confidence: number } {
+  const burn = typeof row.burn_beds_available === "number" ? row.burn_beds_available : null;
+  const icu = typeof row.icu_beds_available === "number" ? row.icu_beds_available : null;
+  const beds = burn ?? icu;
+  if (beds == null) return { available: "unknown", confidence: 0.2 };
+  return { available: beds > 0 ? "available" : "full", confidence: 0.55 };
+}
+
+async function matchHospitalId(name: string, state: string): Promise<string | null> {
+  const { data } = await supabaseService()
+    .from("hospitals")
+    .select("id, name")
+    .eq("state", state);
+  if (!data) return null;
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const needle = norm(name);
+  for (const h of data as Array<{ id: string; name: string }>) {
+    const hay = norm(h.name);
+    if (hay === needle || hay.includes(needle) || needle.includes(hay)) return h.id;
+  }
+  return null;
+}
+
+async function abaBurnHospitalIds(state: string): Promise<string[]> {
+  // All ABA-verified burn centers in the given state. Regional signals
+  // fan out to every one of these with matching availability/confidence.
+  const { data } = await supabaseService()
+    .from("hospital_capabilities")
+    .select("hospital_id, hospitals!inner(id, state)")
+    .eq("capability_tag", "aba_verified_burn")
+    .eq("hospitals.state", state);
+  if (!data) return [];
+  const ids = new Set<string>();
+  for (const r of data as Array<{ hospital_id: string }>) {
+    if (r.hospital_id) ids.add(r.hospital_id);
+  }
+  return [...ids];
+}
+
+function pickLatest(rows: ScrapedRow[]): ScrapedRow | null {
+  const first = rows[0];
+  if (!first) return null;
+  const withDate = rows.filter((r) => typeof r.report_date === "string" && r.report_date);
+  if (withDate.length === 0) return first;
+  return withDate.reduce<ScrapedRow>((latest, r) =>
+    (r.report_date ?? "") > (latest.report_date ?? "") ? r : latest,
+  withDate[0] as ScrapedRow);
+}
+
+export interface IngestSummary {
+  hospitals: number;   // number of hospitals targeted (fan-out for regional)
+  signals: number;     // number of capacity_signals rows written
+  granularity: "regional" | "hospital" | "mixed" | "empty";
+}
+
+export async function ingestScrapedRows(
+  src: StateCapacitySource,
+  rows: ScrapedRow[],
+): Promise<IngestSummary> {
+  if (rows.length === 0) return { hospitals: 0, signals: 0, granularity: "empty" };
+
+  const regional = rows.filter((r) => (r.granularity ?? "regional") === "regional" && !r.hospital_name && !r.name);
+  const perHospital = rows.filter((r) => r.granularity === "hospital" || r.hospital_name || r.name);
+
+  const db = supabaseService();
+  let signals = 0;
+  let hospitals = 0;
+  let sawRegional = false;
+  let sawHospital = false;
+
+  // Regional fan-out: pick the newest regional row, apply to every ABA
+  // burn center in the state.
+  if (regional.length > 0) {
+    const latest = pickLatest(regional);
+    if (latest) {
+      sawRegional = true;
+      const { available, confidence } = deriveRegionalAvailability(latest);
+      const targetIds = await abaBurnHospitalIds(src.state);
+      hospitals += targetIds.length;
+      for (const hospitalId of targetIds) {
+        const { error } = await db.from("capacity_signals").insert({
+          hospital_id: hospitalId,
+          available,
+          confidence,
+          source: "tinyfish",
+          raw_payload: {
+            granularity: "regional",
+            report_date: latest.report_date ?? null,
+            region: latest.region ?? "statewide",
+            source_url: src.url,
+            adult_bed_occupancy_pct: latest.adult_bed_occupancy_pct ?? null,
+            pediatric_bed_occupancy_pct: latest.pediatric_bed_occupancy_pct ?? null,
+            ed_boarders: latest.ed_boarders ?? null,
+            capacity_strain: latest.capacity_strain ?? null,
+          },
+        });
+        if (!error) signals += 1;
+      }
+    }
+  }
+
+  // Per-hospital rows (kept as forward-compat path; WI DHS won't hit this
+  // today but a future EMResource feed could).
+  for (const row of perHospital) {
+    const name = row.hospital_name ?? row.name;
+    if (!name) continue;
+    sawHospital = true;
+    const hospitalId = await matchHospitalId(name, src.state);
+    if (!hospitalId) continue;
+    hospitals += 1;
+    const { available, confidence } = deriveHospitalAvailability(row);
+    const beds =
+      typeof row.burn_beds_available === "number" ? row.burn_beds_available :
+      typeof row.icu_beds_available === "number" ? row.icu_beds_available :
+      null;
+    const { error } = await db.from("capacity_signals").insert({
+      hospital_id: hospitalId,
+      available,
+      confidence,
+      source: "tinyfish",
+      beds_available: beds,
+      raw_payload: {
+        granularity: "hospital",
+        source_url: src.url,
+        ...row,
+      } as unknown as Record<string, unknown>,
+    });
+    if (!error) signals += 1;
+  }
+
+  const granularity: IngestSummary["granularity"] =
+    sawRegional && sawHospital ? "mixed" :
+    sawRegional ? "regional" :
+    sawHospital ? "hospital" :
+    "empty";
+  return { hospitals, signals, granularity };
+}
+
+// Loose extractor used by ingest scripts: TinyFish sometimes returns the
+// JSON array inside a code fence, inside a string, or nested under a key.
+export function coerceRows(raw: unknown): ScrapedRow[] {
+  if (Array.isArray(raw)) return raw as ScrapedRow[];
+  if (typeof raw === "string") {
+    const stripped = raw.replace(/```(?:json)?\s*|\s*```/g, "");
+    const match = stripped.match(/\[[\s\S]*\]/);
+    if (match) {
+      try { return JSON.parse(match[0]) as ScrapedRow[]; } catch { /* fall through */ }
+    }
+  }
+  if (raw && typeof raw === "object") {
+    const any = raw as Record<string, unknown>;
+    for (const key of ["hospitals", "centers", "rows", "data", "items", "result"]) {
+      if (Array.isArray(any[key])) return any[key] as ScrapedRow[];
+      if (any[key] && typeof any[key] === "object") {
+        const inner = any[key] as Record<string, unknown>;
+        for (const k2 of ["hospitals", "centers", "rows", "data", "items", "result"]) {
+          if (Array.isArray(inner[k2])) return inner[k2] as ScrapedRow[];
+        }
+      }
+    }
+  }
+  return [];
+}

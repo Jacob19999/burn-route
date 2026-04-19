@@ -1,20 +1,21 @@
 import type { ScheduledHandler, Handler } from "aws-lambda";
-import { supabaseService } from "@triaggent/shared";
-import { runAgent, STATE_CAPACITY_SOURCES, TINYFISH_DISABLED, resolveCapacity, type CapacityDecision } from "@triaggent/voice-agents";
+import {
+  coerceRows,
+  ingestScrapedRows,
+  resolveCapacity,
+  runAgent,
+  STATE_CAPACITY_SOURCES,
+  TINYFISH_DISABLED,
+  type CapacityDecision,
+} from "@triaggent/voice-agents";
 
 // Per Triaggent.md L549-L555 the fallback cascade lives here:
 //   cache (capacity_signals) → TinyFish → Retell → "call to confirm" flag
 //
 // Two entry points:
-//   • EventBridge schedule  → runs TinyFish sweep across TX/CA/NY dashboards
+//   • EventBridge schedule  → runs TinyFish sweep across configured dashboards
+//     (currently WI DHS only — see packages/voice-agents/src/tinyfish.ts)
 //   • Direct invoke payload → runs Retell cascade for a given case + hospital set
-
-interface ScrapedRow {
-  name: string;
-  burn_beds_available?: number | null;
-  icu_beds_available?: number | null;
-  staffed_beds?: number | null;
-}
 
 interface CascadeInvocation {
   mode: "cascade";
@@ -29,68 +30,42 @@ interface SweepInvocation {
 
 type WorkerInput = CascadeInvocation | SweepInvocation | unknown;
 
-async function matchHospitalId(name: string, state: string): Promise<string | null> {
-  const { data } = await supabaseService()
-    .from("hospitals")
-    .select("id, name")
-    .eq("state", state);
-  if (!data) return null;
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const needle = norm(name);
-  for (const h of data) {
-    const hay = norm(h.name);
-    if (hay === needle || hay.includes(needle) || needle.includes(hay)) return h.id as string;
-  }
-  return null;
+interface SweepResult {
+  state: string;
+  hospitals: number;
+  signals: number;
+  granularity: "regional" | "hospital" | "mixed" | "empty";
 }
 
-async function sweepTinyFish(): Promise<{ state: string; hospitals: number; signals: number }[]> {
+async function sweepTinyFish(): Promise<SweepResult[]> {
   if (TINYFISH_DISABLED) {
     console.log("[capacity-worker] tinyfish sweep disabled — see packages/voice-agents/src/tinyfish.ts");
-    return STATE_CAPACITY_SOURCES.map((s) => ({ state: s.state, hospitals: 0, signals: 0 }));
+    return STATE_CAPACITY_SOURCES.map((s) => ({ state: s.state, hospitals: 0, signals: 0, granularity: "empty" as const }));
   }
-  const out: { state: string; hospitals: number; signals: number }[] = [];
+  const out: SweepResult[] = [];
   for (const src of STATE_CAPACITY_SOURCES) {
     let result;
     try {
-      result = await runAgent<ScrapedRow[]>({
+      result = await runAgent({
         url: src.url,
-        goal: src.goal,
-        timeoutMs: 90_000,
-        schema: { type: "array", items: { type: "object" } },
+        goal: src.goal + "\n\nReturn the answer as a single JSON array, no prose, no markdown fences.",
+        // Lambda's 15-minute ceiling gives us comfortable headroom; keep the
+        // client-side poll at 10 min so we don't wedge the whole invoke on a
+        // single slow dashboard.
+        timeoutMs: 600_000,
       });
     } catch (err) {
       console.error(`[capacity-worker] tinyfish ${src.state} error:`, err instanceof Error ? err.message : err);
-      out.push({ state: src.state, hospitals: 0, signals: 0 });
+      out.push({ state: src.state, hospitals: 0, signals: 0, granularity: "empty" });
       continue;
     }
-    if (result.status !== "completed" || !Array.isArray(result.data)) {
-      out.push({ state: src.state, hospitals: 0, signals: 0 });
+    if (result.status !== "completed" || !result.data) {
+      out.push({ state: src.state, hospitals: 0, signals: 0, granularity: "empty" });
       continue;
     }
-    const rows = result.data;
-    const db = supabaseService();
-    let signals = 0;
-    for (const r of rows) {
-      if (!r.name) continue;
-      const hospitalId = await matchHospitalId(r.name, src.state);
-      if (!hospitalId) continue;
-      const avail =
-        typeof r.burn_beds_available === "number"
-          ? r.burn_beds_available > 0 ? "available" : "full"
-          : typeof r.icu_beds_available === "number"
-            ? r.icu_beds_available > 0 ? "available" : "full"
-            : "unknown";
-      const { error } = await db.from("capacity_signals").insert({
-        hospital_id: hospitalId,
-        available: avail,
-        confidence: avail === "unknown" ? 0.2 : 0.55,
-        source: "tinyfish",
-        raw_payload: r as unknown as Record<string, unknown>,
-      });
-      if (!error) signals += 1;
-    }
-    out.push({ state: src.state, hospitals: rows.length, signals });
+    const rows = coerceRows(result.data);
+    const summary = await ingestScrapedRows(src, rows);
+    out.push({ state: src.state, ...summary });
   }
   return out;
 }

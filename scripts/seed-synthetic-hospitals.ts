@@ -184,6 +184,31 @@ const HOSPITALS: HospitalSeed[] = [
     beds_total: 406, beds_burn: 6,
     capabilities: ["aba_verified_burn", "level_1_trauma", "hems_landing_zone"],
   },
+  // ——— Wisconsin (three ABA burn centers — fan-out target for the WI
+  // DHS TinyFish Tier-2 regional capacity signal. UW Burn may also exist
+  // from the NIRD import with a different nird_id; this upsert is keyed
+  // on synthetic_id so both rows are tolerated.) ———
+  {
+    synthetic_id: "syn-wi-uw-burn",
+    name: "UW Burn and Wound Center",
+    city: "Madison", state: "WI", zip: "53792", lat: 43.0760, lng: -89.4302,
+    beds_total: 505, beds_burn: 12,
+    capabilities: ["aba_verified_burn", "level_1_trauma", "hems_landing_zone", "comprehensive_stroke"],
+  },
+  {
+    synthetic_id: "syn-wi-ascension-columbia",
+    name: "Ascension Columbia St. Mary's Regional Burn Center",
+    city: "Milwaukee", state: "WI", zip: "53211", lat: 43.0722, lng: -87.8898,
+    beds_total: 312, beds_burn: 8,
+    capabilities: ["aba_verified_burn", "level_1_trauma", "hems_landing_zone"],
+  },
+  {
+    synthetic_id: "syn-wi-childrens-wi",
+    name: "Children's Wisconsin Burn Program",
+    city: "Milwaukee", state: "WI", zip: "53226", lat: 43.0443, lng: -88.0185,
+    beds_total: 298, beds_burn: 6,
+    capabilities: ["aba_verified_burn", "pediatric_burn", "hems_landing_zone"],
+  },
 ];
 
 async function main() {
