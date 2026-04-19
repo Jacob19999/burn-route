@@ -234,8 +234,8 @@ export function IntakeForm() {
       // Clicking the primary clears it; if there are additional mechanisms,
       // promote the oldest (first in selection order) to primary so the case
       // always has a headline mechanism. If not, fall back to "other".
-      if (additionalMechanisms.length > 0) {
-        const [promoted, ...rest] = additionalMechanisms;
+      const [promoted, ...rest] = additionalMechanisms;
+      if (promoted) {
         setMechanism(promoted);
         setAdditionalMechanisms(rest);
       } else {
@@ -278,8 +278,8 @@ export function IntakeForm() {
       }
     } else {
       if (mechanism === "inhalation") {
-        if (additionalMechanisms.length > 0) {
-          const [promoted, ...rest] = additionalMechanisms;
+        const [promoted, ...rest] = additionalMechanisms;
+        if (promoted) {
           setMechanism(promoted);
           setAdditionalMechanisms(rest);
         } else {
@@ -1419,7 +1419,7 @@ function Results({
     if (idx <= 0) return result.candidates;
     const next = result.candidates.slice();
     const [chosen] = next.splice(idx, 1);
-    next.unshift(chosen);
+    if (chosen) next.unshift(chosen);
     return next;
   }, [result.candidates, confirmedHospitalId]);
   const primary = orderedCandidates[0];

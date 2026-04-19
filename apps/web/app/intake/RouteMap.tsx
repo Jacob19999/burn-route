@@ -97,8 +97,8 @@ function dedupePositions(
 
   buckets.forEach((indices) => {
     if (indices.length === 1) {
-      const i = indices[0];
-      const { lat, lng } = candidates[i].location;
+      const i = indices[0]!;
+      const { lat, lng } = candidates[i]!.location;
       result[i] = { display: [lat, lng], actual: [lat, lng] };
       return;
     }
@@ -106,7 +106,7 @@ function dedupePositions(
     // separates them visibly while staying on the same block.
     const radiusDeg = 0.0006;
     indices.forEach((ci, k) => {
-      const { lat, lng } = candidates[ci].location;
+      const { lat, lng } = candidates[ci]!.location;
       const angle = (2 * Math.PI * k) / indices.length;
       const dLat = radiusDeg * Math.sin(angle);
       const dLng = (radiusDeg * Math.cos(angle)) / Math.cos((lat * Math.PI) / 180);
