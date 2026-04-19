@@ -4,6 +4,7 @@ import { useState, useCallback, useMemo, useEffect, useRef, type FormEvent, type
 import dynamic from "next/dynamic";
 import { resolveZip, splitZipEntry, type SplitZipOption } from "@triaggent/shared/geocode";
 import { deriveAirState } from "@triaggent/shared/air-state";
+import { buildPrenotifScript, type Mechanism } from "@triaggent/shared";
 import { MnTransferModal } from "./MnTransferModal";
 import {
   Card,
@@ -1113,9 +1114,12 @@ export function IntakeForm() {
         </Card>
       )}
 
-      {result && (
+      {result && caseSnapshot && (
         <Results
           result={result}
+          caseInput={caseSnapshot}
+          apiBase={process.env.NEXT_PUBLIC_TRIAGGENT_API ? process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "") : ""}
+          clientEnv={(process.env.NEXT_PUBLIC_VERCEL_ENV ?? "development") as "production" | "preview" | "development"}
           docs={docs}
           docsLoading={docsLoading}
           docsRegenerating={docsRegenerating}
@@ -1448,6 +1452,9 @@ interface DocumentsResponse {
 
 interface ResultsProps {
   result: RoutingRecommendation;
+  caseInput: CaseSnapshot;
+  apiBase: string;
+  clientEnv: "production" | "preview" | "development";
   docs: DocumentsResponse | null;
   docsLoading: boolean;
   docsRegenerating: boolean;
@@ -1464,6 +1471,9 @@ interface ResultsProps {
 
 function Results({
   result,
+  caseInput,
+  apiBase,
+  clientEnv,
   docs,
   docsLoading,
   docsRegenerating,
@@ -1544,6 +1554,10 @@ function Results({
       {primary && (
         <PrimaryRecommendation
           candidate={primary}
+          caseId={result.caseId}
+          caseInput={caseInput}
+          apiBase={apiBase}
+          clientEnv={clientEnv}
           patientCount={result.patientCount ?? 1}
           docs={docs}
           docsLoading={docsLoading}
@@ -1646,6 +1660,10 @@ function Results({
 // -----------------------------------------------------------------------
 function PrimaryRecommendation({
   candidate: c,
+  caseId,
+  caseInput,
+  apiBase,
+  clientEnv,
   patientCount,
   docs,
   docsLoading,
@@ -1657,6 +1675,10 @@ function PrimaryRecommendation({
   onBeginMnTransfer,
 }: {
   candidate: RankedCandidate;
+  caseId: string;
+  caseInput: CaseSnapshot;
+  apiBase: string;
+  clientEnv: "production" | "preview" | "development";
   patientCount: number;
   docs: DocumentsResponse | null;
   docsLoading: boolean;
@@ -1669,6 +1691,69 @@ function PrimaryRecommendation({
 }) {
   const [mode, setMode] = useState<"ground" | "air">(c.transportMode);
   const isConfirmed = confirmedHospitalId === c.hospitalId;
+
+  // Pre-notification state. "idle" before click, "sending" during Retell call
+  // placement, "sent" after the Lambda returns a retell_call_id, "error" if
+  // something failed. Disabled until the physician confirms the plan — the
+  // server hits the case row to hydrate clinical fields, so jumping the gun
+  // and pre-notifying a hospital before confirmation is nonsensical.
+  const [prenotifState, setPrenotifState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [prenotifPreviewOpen, setPrenotifPreviewOpen] = useState(false);
+  const [prenotifResult, setPrenotifResult] = useState<{ retellCallId: string; sentAt: string; destinationKind: string } | null>(null);
+  const [prenotifError, setPrenotifError] = useState<string | null>(null);
+  const prenotifPreview = useMemo(
+    () => buildPrenotifScript(
+      {
+        ageYears: caseInput.ageYears,
+        tbsaPercent: caseInput.tbsaPercent,
+        mechanism: caseInput.mechanism as Mechanism,
+        additionalMechanisms: caseInput.additionalMechanisms as Mechanism[],
+        inhalationInjury: caseInput.inhalationInjury,
+      },
+      { name: c.name, transportMinutes: c.transportMinutes, transportMode: mode },
+      "the referring facility",
+    ),
+    [caseInput, c.name, c.transportMinutes, mode],
+  );
+
+  const sendPrenotif = useCallback(async () => {
+    if (!apiBase) {
+      setPrenotifError("API base not configured — NEXT_PUBLIC_TRIAGGENT_API missing");
+      setPrenotifState("error");
+      return;
+    }
+    setPrenotifState("sending");
+    setPrenotifError(null);
+    try {
+      const res = await fetch(`${apiBase}/prenotify`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          caseId,
+          hospitalId: c.hospitalId,
+          hospitalName: c.name,
+          transportMinutes: c.transportMinutes,
+          transportMode: mode,
+          clientEnv,
+        }),
+      });
+      const data = await res.json() as { retellCallId?: string; sentAt?: string; destinationKind?: string; error?: string; message?: string };
+      if (!res.ok) {
+        setPrenotifError(data.message ?? data.error ?? `HTTP ${res.status}`);
+        setPrenotifState("error");
+        return;
+      }
+      setPrenotifResult({
+        retellCallId: data.retellCallId ?? "unknown",
+        sentAt: data.sentAt ?? new Date().toISOString(),
+        destinationKind: data.destinationKind ?? "hospital",
+      });
+      setPrenotifState("sent");
+    } catch (err) {
+      setPrenotifError(err instanceof Error ? err.message : String(err));
+      setPrenotifState("error");
+    }
+  }, [apiBase, caseId, c.hospitalId, c.name, c.transportMinutes, mode, clientEnv]);
 
   const bd = c.transportBreakdown;
   const groundMinutes = bd?.groundMinutes ?? (c.transportMode === "ground" ? c.transportMinutes : null);
@@ -1815,9 +1900,9 @@ function PrimaryRecommendation({
         );
       })()}
 
-      {/* Primary action row — Call, Play, Confirm */}
+      {/* Primary action row — Mode, Call, Auto pre-notify, Confirm */}
       {!transferred && (
-        <div className="mt-4 grid gap-3 border-t border-ink-100 pt-5 md:grid-cols-[1fr_auto_auto] md:items-center">
+        <div className="mt-4 grid gap-3 border-t border-ink-100 pt-5 md:grid-cols-[1fr_auto_auto_auto] md:items-center">
           <div className="flex items-center gap-2">
             <SectionLabel>Mode</SectionLabel>
             <div className="inline-flex rounded-lg border border-ink-100 bg-white p-0.5 text-[12px]">
@@ -1855,6 +1940,19 @@ function PrimaryRecommendation({
           >
             Call transfer center
           </ButtonLink>
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            leadingIcon={<PhoneIcon className="h-4 w-4" />}
+            disabled={!isConfirmed || prenotifState === "sending" || prenotifState === "sent"}
+            onClick={() => setPrenotifPreviewOpen((v) => !v)}
+            title={isConfirmed ? "Play a short automated brief to the receiving hospital" : "Confirm the plan first"}
+          >
+            {prenotifState === "sending" ? "Sending…"
+              : prenotifState === "sent" ? "Pre-notification sent"
+              : "Auto pre-notify"}
+          </Button>
           {!confirmedHospitalId ? (
             <Button
               type="button"
@@ -1867,6 +1965,72 @@ function PrimaryRecommendation({
               {confirmBusy ? "Confirming…" : "Confirm plan"}
             </Button>
           ) : null}
+        </div>
+      )}
+
+      {/* Pre-notification preview + send panel. Only rendered when the
+          physician expands the button. Preview text is computed client-side
+          from the same pure template used by the Lambda, so what the physician
+          reviews is byte-identical to what will be synthesized. */}
+      {!transferred && prenotifPreviewOpen && isConfirmed && (
+        <div className="mt-4 rounded-card border border-warn-200 bg-warn-50 p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <SectionLabel tone="accent">Auto pre-notification preview</SectionLabel>
+              <p className="mt-1 text-[12px] text-ink-600">
+                Plays a short automated brief to the receiving hospital so they can pre-position resources.
+                <strong className="font-semibold"> Not a clinical handoff</strong> — a physician call still follows.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPrenotifPreviewOpen(false)}
+              className="text-[11px] text-ink-500 underline"
+            >
+              Close
+            </button>
+          </div>
+          <blockquote className="mt-3 rounded-md border border-ink-100 bg-white p-3 text-[13px] italic leading-relaxed text-ink-800">
+            “{prenotifPreview}”
+          </blockquote>
+          {prenotifState === "idle" && (
+            <div className="mt-3 flex items-center gap-2">
+              <Button
+                type="button"
+                variant="emergency"
+                size="md"
+                leadingIcon={<PhoneIcon className="h-4 w-4" />}
+                onClick={sendPrenotif}
+              >
+                Send pre-notification
+              </Button>
+              <span className="text-[11px] text-ink-500">
+                The agent will disclose automation, play this audio, refuse clinical questions, and end.
+              </span>
+            </div>
+          )}
+          {prenotifState === "sending" && (
+            <div className="mt-3 text-[12px] text-ink-600">Dialing receiving hospital…</div>
+          )}
+          {prenotifState === "sent" && prenotifResult && (
+            <div className="mt-3 rounded-md border border-go-200 bg-go-50 p-3 text-[12px] text-go-800">
+              ✓ Pre-notification placed at {new Date(prenotifResult.sentAt).toLocaleTimeString()} ·{" "}
+              {prenotifResult.destinationKind === "demo_override" ? "demo target (dev phone)" : "hospital transfer line"} ·{" "}
+              call id <span className="font-mono">{prenotifResult.retellCallId.slice(0, 12)}…</span>
+            </div>
+          )}
+          {prenotifState === "error" && (
+            <div className="mt-3 rounded-md border border-stop-200 bg-stop-50 p-3 text-[12px] text-stop-800">
+              Send failed: {prenotifError ?? "unknown error"}
+              <button
+                type="button"
+                onClick={sendPrenotif}
+                className="ml-2 underline"
+              >
+                Retry
+              </button>
+            </div>
+          )}
         </div>
       )}
 

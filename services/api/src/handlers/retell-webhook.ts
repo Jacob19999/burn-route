@@ -53,6 +53,25 @@ interface RetellAnalysisResult {
   etaMinutes: number | null;
 }
 
+// Pre-notification calls don't ask capacity questions — the agent's only job
+// is to play the MP3 and record whether a human heard it. We map the
+// post-call analysis fields from PRENOTIF_AGENT into the call_log outcome
+// enum added in migration 0017.
+function analyzePrenotifCall(data: RetellCallEvent["call"]): string {
+  const ca = data?.call_analysis;
+  if (!ca) return "error";
+  const custom = ca.custom_analysis_data ?? {};
+  const voicemail = custom.voicemail === true;
+  const acknowledged = custom.acknowledged === true;
+  const deflected = custom.clinical_question_deflected === true;
+  if (voicemail) return "prenotif_voicemail";
+  if (acknowledged) return deflected ? "prenotif_deflected" : "prenotif_acknowledged";
+  const summary = (ca.call_summary ?? "").toLowerCase();
+  if (summary.includes("voicemail")) return "prenotif_voicemail";
+  if (summary.includes("no answer") || summary.includes("did not answer")) return "prenotif_no_answer";
+  return "prenotif_no_answer";
+}
+
 function analyzeRetellCall(data: RetellCallEvent["call"]): RetellAnalysisResult {
   const ca = data?.call_analysis;
   if (!ca) return { outcome: "error", bedCount: null, etaMinutes: null };
@@ -124,13 +143,22 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
     if (!exists || exists.length === 0) caseId = null;
   }
 
-  const analysis = payload.event === "call_analyzed" ? analyzeRetellCall(call) : null;
-  const outcome = analysis?.outcome ?? null;
+  // Branch on call_type. Pre-notification has its own analyzer + skips the
+  // capacity_signals write below — it's a one-way notification, not a
+  // capacity probe.
+  const callType = meta.call_type === "prenotification" ? "prenotification" : "capacity";
+  const isPrenotif = callType === "prenotification";
+
+  const analysis = payload.event === "call_analyzed" && !isPrenotif ? analyzeRetellCall(call) : null;
+  const outcome = isPrenotif && payload.event === "call_analyzed"
+    ? analyzePrenotifCall(call)
+    : analysis?.outcome ?? null;
 
   const callRow = {
     retell_call_id: call.call_id,
     case_id: caseId,
     hospital_id: hospitalId,
+    call_type: callType,
     direction: "outbound",
     script_version: (meta.script_version as string) ?? "v1",
     started_at: call.start_timestamp ? new Date(call.start_timestamp).toISOString() : null,
@@ -154,8 +182,9 @@ export const handler: APIGatewayProxyHandlerV2 = async (event) => {
   // If outcome resolves a capacity question, update capacity_signals —
   // carrying the explicit bed count extracted by the Retell agent so the
   // UI can show "3 beds available · via Retell AI" instead of a vague
-  // confidence percentage.
-  if (outcome && hospitalId && (outcome === "bed_available" || outcome === "no_bed")) {
+  // confidence percentage. Pre-notification calls skip this — they don't
+  // probe capacity, they just announce an inbound.
+  if (!isPrenotif && outcome && hospitalId && (outcome === "bed_available" || outcome === "no_bed")) {
     const bedCount = analysis?.bedCount ?? null;
     const signalRow = {
       hospital_id: hospitalId,

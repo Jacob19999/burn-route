@@ -27,6 +27,7 @@ export class ApiStack extends Stack {
       NOAA_METAR_BASE: process.env.NOAA_METAR_BASE ?? "https://aviationweather.gov/api/data/metar",
       RETELL_API_KEY: process.env.RETELL_API_KEY ?? "",
       RETELL_AGENT_ID: process.env.RETELL_AGENT_ID ?? "",
+      RETELL_PRENOTIF_AGENT_ID: process.env.RETELL_PRENOTIF_AGENT_ID ?? "",
       RETELL_FROM_NUMBER: process.env.RETELL_FROM_NUMBER ?? "",
       RETELL_DEMO_OVERRIDE_TO: process.env.RETELL_DEMO_OVERRIDE_TO ?? "",
       RETELL_DEMO_OVERRIDE_TO_DEV: process.env.RETELL_DEMO_OVERRIDE_TO_DEV ?? "",
@@ -78,6 +79,21 @@ export class ApiStack extends Stack {
       architecture: Architecture.ARM_64,
       memorySize: 512,
       timeout: Duration.seconds(15),
+      bundling,
+      environment: runtimeEnv,
+    });
+
+    // Pre-notification Lambda — renders MP3 via ElevenLabs, uploads to the
+    // voice bucket, places the Retell call on the locked-down prenotif agent.
+    // 45s timeout because MP3 synthesis + S3 upload + Retell create-call runs
+    // sequentially; cold-path can hit ~3s but we give headroom.
+    const prenotifyFn = new NodejsFunction(this, "PrenotifyFn", {
+      entry: `${apiRoot}/handlers/prenotify.ts`,
+      handler: "handler",
+      runtime: Runtime.NODEJS_22_X,
+      architecture: Architecture.ARM_64,
+      memorySize: 1024,
+      timeout: Duration.seconds(45),
       bundling,
       environment: runtimeEnv,
     });
@@ -181,9 +197,10 @@ export class ApiStack extends Stack {
       actions: ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"],
       resources: [secretArn],
     });
-    for (const fn of [healthFn, rankFn, retellWebhookFn, documentsFn, documentsTierCFn, mnTransferFn, nearestFn, fallbackFn, capacityRefreshFn, capacityGetFn]) {
+    for (const fn of [healthFn, rankFn, retellWebhookFn, documentsFn, documentsTierCFn, mnTransferFn, nearestFn, fallbackFn, capacityRefreshFn, capacityGetFn, prenotifyFn]) {
       fn.addToRolePolicy(secretsRead);
     }
+
 
     // S3 + KMS permissions for writing voice MP3 + transfer PDFs to our
     // SSE-KMS buckets provisioned in StorageStack.
@@ -234,6 +251,12 @@ export class ApiStack extends Stack {
       path: "/capacity-refresh",
       methods: [HttpMethod.POST],
       integration: new HttpLambdaIntegration("CapacityRefreshInt", capacityRefreshFn),
+    });
+
+    api.addRoutes({
+      path: "/prenotify",
+      methods: [HttpMethod.POST],
+      integration: new HttpLambdaIntegration("PrenotifyInt", prenotifyFn),
     });
 
     api.addRoutes({

@@ -1,0 +1,170 @@
+import type { APIGatewayProxyHandlerV2 } from "aws-lambda";
+import { z } from "zod";
+import { supabaseService } from "@triaggent/shared";
+import type { Mechanism } from "@triaggent/shared";
+import {
+  buildPrenotifScript,
+  placePrenotificationCall,
+  PRENOTIF_SCRIPT_VERSION,
+} from "@triaggent/voice-agents";
+import { ok, bad } from "../lib/response.js";
+import { logger } from "../lib/logger.js";
+
+// Physician-triggered pre-notification call. After confirming a hospital pick
+// on the intake results screen, the physician clicks "Send Pre-Notification"
+// which POSTs here. We render a deterministic short script from the stored
+// case fields, synthesize MP3 via ElevenLabs, upload to S3, then place a
+// Retell call on the locked-down pre-notification agent (distinct from the
+// capacity agent) with the presigned audio URL as a dynamic variable. The
+// agent plays the MP3 and refuses clinical Q&A — see PRENOTIF_AGENT in
+// packages/voice-agents/src/prenotif.ts.
+
+const InputSchema = z.object({
+  caseId: z.string().uuid(),
+  hospitalId: z.string().uuid(),
+  hospitalName: z.string().min(1),
+  transportMinutes: z.number().int().nonnegative(),
+  transportMode: z.enum(["ground", "air"]),
+  referringHospitalName: z.string().trim().min(1).max(120).optional(),
+  clientEnv: z.enum(["production", "preview", "development"]).optional(),
+});
+
+export const handler: APIGatewayProxyHandlerV2 = async (event) => {
+  if (!event.body) return bad(400, "missing body");
+  let payload: unknown;
+  try { payload = JSON.parse(event.body); } catch { return bad(400, "invalid JSON"); }
+  const parsed = InputSchema.safeParse(payload);
+  if (!parsed.success) return bad(422, "validation failed", parsed.error.flatten());
+
+  const input = parsed.data;
+  logger.appendKeys({ caseId: input.caseId, hospitalId: input.hospitalId, handler: "prenotify" });
+
+  // Retell agent + env plumbing. Pre-notif uses its own agent so the prompt
+  // stays locked down; capacity agent is a separate conversation model.
+  const agentId = process.env.RETELL_PRENOTIF_AGENT_ID;
+  const fromNumber = process.env.RETELL_FROM_NUMBER;
+  const capacityAgentId = process.env.RETELL_AGENT_ID;
+  if (!agentId) {
+    return bad(500, "RETELL_PRENOTIF_AGENT_ID not configured; run scripts/setup-prenotif-agent.ts");
+  }
+  if (agentId === capacityAgentId) {
+    return bad(500, "RETELL_PRENOTIF_AGENT_ID must differ from RETELL_AGENT_ID");
+  }
+  if (!fromNumber) return bad(500, "RETELL_FROM_NUMBER not configured");
+
+  const db = supabaseService();
+
+  // Load the case row for clinical fields. Age/TBSA/mechanism are already
+  // persisted by /rank; we hydrate from DB rather than trusting client input
+  // so the audio physicians hear matches what's in the case record of truth.
+  const { data: caseRow, error: caseErr } = await db
+    .from("cases")
+    .select("id, age_years, tbsa_percent, mechanism, additional_mechanisms, inhalation_injury")
+    .eq("id", input.caseId)
+    .single();
+  if (caseErr || !caseRow) return bad(404, "case not found", caseErr?.message);
+
+  // Resolve destination phone. Demo-override wins when set so the call rings
+  // the developer's cell, not a real coordinator. Mirrors capacity-refresh.
+  const devOverride = process.env.RETELL_DEMO_OVERRIDE_TO_DEV || null;
+  const prodOverride = process.env.RETELL_DEMO_OVERRIDE_TO || null;
+  const demoOverrideTarget =
+    input.clientEnv === "production" ? prodOverride :
+    input.clientEnv === "preview" || input.clientEnv === "development" ? (devOverride ?? prodOverride) :
+    prodOverride;
+
+  let destination = demoOverrideTarget;
+  if (!destination) {
+    const { data: h } = await db
+      .from("hospitals")
+      .select("phone")
+      .eq("id", input.hospitalId)
+      .single();
+    destination = (h?.phone as string | null) ?? null;
+  }
+  if (!destination) return bad(412, "no destination phone: hospital has no number and no demo override configured");
+  // Phone scrubbing in commit 205c31d replaced real hospital numbers with
+  // +15551234567 style fakes. Those are unroutable — hard-fail rather than
+  // silently dialing into the void.
+  if (/\+1555/.test(destination) && !demoOverrideTarget) {
+    return bad(412, "hospital phone is a scrubbed placeholder (+1555...); set RETELL_DEMO_OVERRIDE_TO to a real dev number for demo");
+  }
+
+  // Build the script from structured fields. Pure function — the UI preview
+  // runs the same code path, so the physician's preview is byte-identical to
+  // what gets synthesized.
+  const referring = input.referringHospitalName?.trim() || "the referring facility";
+  const script = buildPrenotifScript(
+    {
+      ageYears: caseRow.age_years as number,
+      tbsaPercent: caseRow.tbsa_percent as number,
+      mechanism: caseRow.mechanism as Mechanism,
+      additionalMechanisms: (caseRow.additional_mechanisms ?? []) as Mechanism[],
+      inhalationInjury: (caseRow.inhalation_injury ?? false) as boolean,
+    },
+    { name: input.hospitalName, transportMinutes: input.transportMinutes, transportMode: input.transportMode },
+    referring,
+  );
+
+  logger.info("prenotif_script_built", { scriptLength: script.length });
+
+  // Insert a call_log stub so there's always an audit row even if Retell
+  // placement fails. Outcome is filled in by the webhook handler later.
+  // audio_url is left null — Retell TTS's the script verbatim via the
+  // prenotif_script dynamic variable, so there's no pre-rendered file.
+  const { data: logRow, error: logErr } = await db
+    .from("call_log")
+    .insert({
+      case_id: input.caseId,
+      hospital_id: input.hospitalId,
+      call_type: "prenotification",
+      direction: "outbound",
+      script_version: PRENOTIF_SCRIPT_VERSION,
+      ai_disclosed: true,
+    })
+    .select("id")
+    .single();
+  if (logErr || !logRow) {
+    logger.error("call_log_insert_failed", { err: logErr?.message });
+    return bad(500, "failed to record call_log stub", logErr?.message);
+  }
+
+  // Place the Retell call. Failure here is recoverable — the call_log stub
+  // stays around with no retell_call_id, which signals "attempted, never
+  // dialed" to downstream admin.
+  let retellCallId: string | null = null;
+  try {
+    const res = await placePrenotificationCall({
+      agentId,
+      fromNumber,
+      toNumber: destination,
+      prenotifScript: script,
+      metadata: {
+        case_id: input.caseId,
+        hospital_id: input.hospitalId,
+        hospital_name: input.hospitalName,
+      },
+    });
+    retellCallId = res.call_id;
+    logger.info("prenotif_call_placed", { retellCallId, to: destination });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.error("prenotif_call_failed", { err: message });
+    await db.from("call_log").update({ outcome: "error", ended_at: new Date().toISOString() }).eq("id", logRow.id);
+    return bad(502, "retell call placement failed", message);
+  }
+
+  // Link the retell call id onto the log + case row so the UI can poll for
+  // outcome and a "sent at" indicator.
+  const nowIso = new Date().toISOString();
+  await db.from("call_log").update({ retell_call_id: retellCallId, started_at: nowIso }).eq("id", logRow.id);
+  await db.from("cases").update({ prenotif_sent_at: nowIso, prenotif_call_id: retellCallId }).eq("id", input.caseId);
+
+  return ok({
+    callLogId: logRow.id,
+    retellCallId,
+    script,
+    sentAt: nowIso,
+    destinationKind: demoOverrideTarget ? "demo_override" : "hospital",
+  });
+};

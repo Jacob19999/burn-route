@@ -12,6 +12,7 @@
     "tag:capabilities": "tsx tag-capabilities.ts",
     "sweep:tinyfish": "tsx run-tinyfish-sweep.ts",
     "setup:retell-agent": "tsx setup-retell-agent.ts",
+    "setup:prenotif-agent": "tsx setup-prenotif-agent.ts",
     "update:retell-agent": "tsx update-retell-agent.ts",
     "cascade:test": "tsx trigger-test-cascade.ts",
     "scrub:phones": "tsx scrub-phones.ts",
