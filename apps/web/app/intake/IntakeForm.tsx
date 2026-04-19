@@ -91,6 +91,16 @@ export function IntakeForm() {
   const [docs, setDocs] = useState<DocumentsResponse | null>(null);
   const [docsLoading, setDocsLoading] = useState(false);
   const pollStopRef = useRef<{ stop: boolean } | null>(null);
+  // Physician plan-confirmation / transfer state. Additive: only drives the
+  // new footer in <Results>; does not alter the existing ranker/poll/docs
+  // flow above. When confirmedHospitalId is set the matching candidate is
+  // highlighted and the "Mark transferred" button appears.
+  const [confirmedHospitalId, setConfirmedHospitalId] = useState<string | null>(null);
+  const [confirmedTransportMode, setConfirmedTransportMode] = useState<"ground" | "air" | null>(null);
+  const [transferred, setTransferred] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
 
   function patientLocationPayload() {
     if (mode === "zip") {
@@ -184,6 +194,10 @@ export function IntakeForm() {
     setDocs(null);
     setDocsLoading(false);
     setLoading(true);
+    setConfirmedHospitalId(null);
+    setConfirmedTransportMode(null);
+    setTransferred(false);
+    setConfirmError(null);
     const body = {
       patientLocation: patientLocationPayload(),
       ageYears: Number(age),
@@ -256,6 +270,43 @@ export function IntakeForm() {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function confirmPlan(hospitalId: string, transportMode: "ground" | "air") {
+    if (!result) return;
+    setConfirmBusy(true);
+    setConfirmError(null);
+    try {
+      const res = await fetch(`/api/cases/${result.caseId}/confirm`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ selectedHospitalId: hospitalId, transportMode }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      setConfirmedHospitalId(hospitalId);
+      setConfirmedTransportMode(transportMode);
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setConfirmBusy(false);
+    }
+  }
+
+  async function markTransferred() {
+    if (!result) return;
+    setTransferBusy(true);
+    setConfirmError(null);
+    try {
+      const res = await fetch(`/api/cases/${result.caseId}/transfer`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      setTransferred(true);
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTransferBusy(false);
     }
   }
 
@@ -516,7 +567,21 @@ export function IntakeForm() {
         </div>
       )}
 
-      {result && <Results result={result} docs={docs} docsLoading={docsLoading} />}
+      {result && (
+        <Results
+          result={result}
+          docs={docs}
+          docsLoading={docsLoading}
+          confirmedHospitalId={confirmedHospitalId}
+          confirmedTransportMode={confirmedTransportMode}
+          transferred={transferred}
+          confirmBusy={confirmBusy}
+          transferBusy={transferBusy}
+          confirmError={confirmError}
+          onConfirm={confirmPlan}
+          onTransfer={markTransferred}
+        />
+      )}
     </div>
   );
 }
@@ -591,7 +656,33 @@ interface DocumentsResponse {
   pdf?: { presignedUrl?: string; error?: string };
 }
 
-function Results({ result, docs, docsLoading }: { result: RoutingRecommendation; docs: DocumentsResponse | null; docsLoading: boolean }) {
+interface ResultsProps {
+  result: RoutingRecommendation;
+  docs: DocumentsResponse | null;
+  docsLoading: boolean;
+  confirmedHospitalId: string | null;
+  confirmedTransportMode: "ground" | "air" | null;
+  transferred: boolean;
+  confirmBusy: boolean;
+  transferBusy: boolean;
+  confirmError: string | null;
+  onConfirm: (hospitalId: string, mode: "ground" | "air") => void;
+  onTransfer: () => void;
+}
+
+function Results({
+  result,
+  docs,
+  docsLoading,
+  confirmedHospitalId,
+  confirmedTransportMode,
+  transferred,
+  confirmBusy,
+  transferBusy,
+  confirmError,
+  onConfirm,
+  onTransfer,
+}: ResultsProps) {
   const banner = tierBanner(result.tier);
   return (
     <div id="triaggent-results" className="space-y-3">
@@ -623,24 +714,146 @@ function Results({ result, docs, docsLoading }: { result: RoutingRecommendation;
         <RouteMap patient={result.patientLocation} candidates={result.candidates} />
       )}
       {result.candidates.map((c, i) => (
-        <article key={c.hospitalId} className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-baseline justify-between gap-3">
-            <h3 className="text-base font-semibold text-slate-900">
-              <span className="mr-2 text-burn-700">#{i + 1}</span>
-              {c.name}
-            </h3>
-            <div className="shrink-0 text-right text-xs text-slate-400">
-              <div>~{c.transportMinutes} min {c.transportMode}</div>
-              <div>score {c.capabilityScore}</div>
-            </div>
-          </div>
-          <div className="mt-1.5 flex flex-wrap gap-2 text-xs">
-            <CapacityBadge cand={c} patientCount={result.patientCount ?? 1} />
-          </div>
-          <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.reasoning}</p>
-        </article>
+        <CandidateCard
+          key={c.hospitalId}
+          candidate={c}
+          rank={i}
+          patientCount={result.patientCount ?? 1}
+          confirmedHospitalId={confirmedHospitalId}
+          transferred={transferred}
+          confirmBusy={confirmBusy}
+          onConfirm={onConfirm}
+        />
       ))}
+
+      {confirmedHospitalId && !transferred && (
+        <div className="rounded-md border border-emerald-200 bg-emerald-50 p-4 text-sm shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <strong className="text-emerald-900">Plan confirmed</strong>
+              <span className="ml-2 text-emerald-800">
+                Regional admin map now shows this patient routed {confirmedTransportMode ?? "—"}.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onTransfer}
+              disabled={transferBusy}
+              className="min-h-[40px] rounded-md bg-burn-700 px-4 text-sm font-medium text-white hover:bg-burn-900 disabled:opacity-50"
+            >
+              {transferBusy ? "Marking…" : "Mark transferred"}
+            </button>
+          </div>
+        </div>
+      )}
+      {transferred && (
+        <div className="rounded-md border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 shadow-sm">
+          <strong>Transfer complete</strong> — patient removed from the regional live view.
+        </div>
+      )}
+      {confirmError && (
+        <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+          {confirmError}
+        </div>
+      )}
     </div>
+  );
+}
+
+function CandidateCard({
+  candidate: c,
+  rank: i,
+  patientCount,
+  confirmedHospitalId,
+  transferred,
+  confirmBusy,
+  onConfirm,
+}: {
+  candidate: RankedCandidate;
+  rank: number;
+  patientCount: number;
+  confirmedHospitalId: string | null;
+  transferred: boolean;
+  confirmBusy: boolean;
+  onConfirm: (hospitalId: string, mode: "ground" | "air") => void;
+}) {
+  const [mode, setMode] = useState<"ground" | "air">(c.transportMode);
+  const isConfirmed = confirmedHospitalId === c.hospitalId;
+  const isDisabled = confirmedHospitalId !== null && !isConfirmed;
+  return (
+    <article
+      className={`rounded-md border p-4 shadow-sm transition ${
+        isConfirmed
+          ? "border-emerald-300 bg-emerald-50/40"
+          : isDisabled
+            ? "border-slate-200 bg-white opacity-60"
+            : "border-slate-200 bg-white"
+      }`}
+    >
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-base font-semibold text-slate-900">
+          <span className="mr-2 text-burn-700">#{i + 1}</span>
+          {c.name}
+        </h3>
+        <div className="shrink-0 text-right text-xs text-slate-400">
+          <div>
+            ~{c.transportMinutes} min {c.transportMode}
+          </div>
+          <div>score {c.capabilityScore}</div>
+        </div>
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-2 text-xs">
+        <CapacityBadge cand={c} patientCount={patientCount} />
+        {isConfirmed && (
+          <span className="inline-flex items-center rounded-full bg-emerald-600 px-2 py-0.5 text-white">
+            Plan confirmed
+          </span>
+        )}
+      </div>
+      <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{c.reasoning}</p>
+      {!transferred && !confirmedHospitalId && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+          <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
+            <ModeBtn active={mode === "ground"} onClick={() => setMode("ground")}>
+              ground
+            </ModeBtn>
+            <ModeBtn active={mode === "air"} onClick={() => setMode("air")}>
+              air
+            </ModeBtn>
+          </div>
+          <button
+            type="button"
+            disabled={confirmBusy}
+            onClick={() => onConfirm(c.hospitalId, mode)}
+            className="min-h-[36px] rounded-md bg-burn-700 px-3 text-xs font-medium text-white hover:bg-burn-900 disabled:opacity-50"
+          >
+            {confirmBusy ? "Confirming…" : `Confirm this plan →`}
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function ModeBtn({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`min-h-[32px] rounded px-2.5 font-medium capitalize transition ${
+        active ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
+      }`}
+    >
+      {children}
+    </button>
   );
 }
 
