@@ -1103,20 +1103,14 @@ export function IntakeForm() {
               <span className="font-semibold text-ink-900">Inhalation injury</span>
               <span className="text-[12px] text-ink-500">suspected or confirmed</span>
             </label>
-
-            {additionalPatients.map((p, i) => (
-              <AdditionalPatientBlock
-                key={i}
-                index={i + 1}
-                patient={p}
-                onChange={(patch) => updateAdditionalPatient(i, patch)}
-              />
-            ))}
           </section>
 
           <Divider />
 
-          {/* Section 3 — Comorbidities */}
+          {/* Patient 1 comorbidities — stays grouped with the rest of
+              patient 1's clinical fields above, so the additional-patient
+              blocks below read as self-contained per-patient units rather
+              than sandwiching a trailing cohort-wide section. */}
           <section className="grid gap-3">
             <div className="flex items-center gap-2">
               <SectionLabel>
@@ -1155,6 +1149,22 @@ export function IntakeForm() {
               })}
             </div>
           </section>
+
+          {additionalPatients.length > 0 && (
+            <>
+              <Divider />
+              <section className="grid gap-3">
+                {additionalPatients.map((p, i) => (
+                  <AdditionalPatientBlock
+                    key={i}
+                    index={i + 1}
+                    patient={p}
+                    onChange={(patch) => updateAdditionalPatient(i, patch)}
+                  />
+                ))}
+              </section>
+            </>
+          )}
 
           {/* Desktop submit row */}
           <div className="hidden items-center justify-between border-t border-ink-100 pt-5 md:flex">
