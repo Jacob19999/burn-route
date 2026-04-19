@@ -168,17 +168,19 @@ export const STATE_CAPACITY_SOURCES: StateCapacitySource[] = [
     url: "https://www.dhs.wisconsin.gov/preparedness/hospital-capacity.htm",
     goal:
       [
-        "Go to the Wisconsin DHS Hospital Capacity dashboard and extract the latest hospital capacity signals from the dashboard/tabs/linked regional views.",
+        "Go to the Wisconsin DHS Hospital Capacity dashboard. The dashboard has three tabs: \"Emergency Department Boarders\", \"Hospital Occupancy\", and \"Pending Post-Acute Discharge\". Visit each tab in turn so you can read all three signals off the latest report date shown in the date filter.",
+        "On the \"Emergency Department Boarders\" tab, read the per-HERC-region ED boarder counts off the Wisconsin map.",
+        "On the \"Hospital Occupancy\" tab, read the statewide \"Adult Inpatient Occupancy\" and \"Pediatric Inpatient Occupancy\" horizontal bar values (as a percent of 100%). If the Region filter lets you pick a specific HERC region, capture per-region values too.",
         "Return a single JSON array (no prose, no markdown fences). Each array element must be an object with these fields:",
         "- report_date: ISO date string (latest reporting date shown on the page).",
         "- region: string (HERC / DHS region label shown on the row, or \"statewide\" if only statewide totals are visible).",
         "- granularity: \"regional\" if the row represents an aggregated region/state, \"hospital\" if a specific hospital row is visible.",
         "- hospital_name: string or null (only populated when granularity is \"hospital\").",
-        "- adult_bed_occupancy_pct: number (0-100) or null — adult staffed inpatient bed occupancy.",
-        "- pediatric_bed_occupancy_pct: number (0-100) or null — pediatric staffed inpatient bed occupancy.",
-        "- ed_boarders: integer or null — admissions held in the ED due to lack of an inpatient bed.",
+        "- adult_bed_occupancy_pct: number (0-100) or null — adult staffed inpatient bed occupancy read off the Hospital Occupancy tab's adult bar.",
+        "- pediatric_bed_occupancy_pct: number (0-100) or null — pediatric staffed inpatient bed occupancy read off the Hospital Occupancy tab's pediatric bar.",
+        "- ed_boarders: integer or null — ED Boarders count shown on the ED Boarders tab map for this region.",
         "- capacity_strain: boolean — true when the dashboard explicitly flags limited bed availability / capacity strain for this row.",
-        "If only regional rows are visible, return region-level rows and set granularity = \"regional\".",
+        "Always include a statewide row (region = \"statewide\") even if only the Hospital Occupancy bars are readable — that row drives the per-hospital beds-available estimate.",
       ].join("\n"),
   },
 ];
@@ -247,20 +249,44 @@ async function matchHospitalId(name: string, state: string): Promise<string | nu
   return null;
 }
 
-async function abaBurnHospitalIds(state: string): Promise<string[]> {
+interface FanoutTarget {
+  id: string;
+  beds_total: number | null;
+}
+
+async function abaBurnFanoutTargets(state: string): Promise<FanoutTarget[]> {
   // All ABA-verified burn centers in the given state. Regional signals
   // fan out to every one of these with matching availability/confidence.
+  // We also pull beds_total so the regional fan-out can turn a statewide
+  // occupancy % into a per-hospital beds_available estimate (demo-grade —
+  // assumes the statewide avg applies uniformly to every burn center).
   const { data } = await supabaseService()
     .from("hospital_capabilities")
-    .select("hospital_id, hospitals!inner(id, state)")
+    .select("hospital_id, hospitals!inner(id, state, beds_total)")
     .eq("capability_tag", "aba_verified_burn")
     .eq("hospitals.state", state);
   if (!data) return [];
-  const ids = new Set<string>();
-  for (const r of data as Array<{ hospital_id: string }>) {
-    if (r.hospital_id) ids.add(r.hospital_id);
+  const seen = new Map<string, FanoutTarget>();
+  for (const r of data as Array<{ hospital_id: string; hospitals?: { beds_total?: number | null } }>) {
+    if (!r.hospital_id || seen.has(r.hospital_id)) continue;
+    const bedsTotal = typeof r.hospitals?.beds_total === "number" ? r.hospitals.beds_total : null;
+    seen.set(r.hospital_id, { id: r.hospital_id, beds_total: bedsTotal });
   }
-  return [...ids];
+  return [...seen.values()];
+}
+
+function estimateBedsAvailable(row: ScrapedRow, bedsTotal: number | null): number | null {
+  // Demo-grade estimate: apply the statewide adult inpatient occupancy to
+  // each hospital's total staffed bed count. Pediatric is only used when
+  // adult is missing — burn transfers are overwhelmingly adult.
+  if (bedsTotal == null || bedsTotal <= 0) return null;
+  const occ =
+    typeof row.adult_bed_occupancy_pct === "number" ? row.adult_bed_occupancy_pct :
+    typeof row.pediatric_bed_occupancy_pct === "number" ? row.pediatric_bed_occupancy_pct :
+    null;
+  if (occ == null) return null;
+  const clamped = Math.max(0, Math.min(100, occ));
+  return Math.max(0, Math.round(bedsTotal * (1 - clamped / 100)));
 }
 
 function pickLatest(rows: ScrapedRow[]): ScrapedRow | null {
@@ -295,20 +321,26 @@ export async function ingestScrapedRows(
   let sawHospital = false;
 
   // Regional fan-out: pick the newest regional row, apply to every ABA
-  // burn center in the state.
+  // burn center in the state. Prefer a "statewide" row for the occupancy
+  // bars (WI DHS shows adult/peds occupancy as statewide bars on the
+  // Hospital Occupancy tab) so the beds-available estimate isn't skewed
+  // by whichever HERC row happened to sort last.
   if (regional.length > 0) {
-    const latest = pickLatest(regional);
+    const statewide = regional.find((r) => (r.region ?? "").toLowerCase() === "statewide");
+    const latest = statewide ?? pickLatest(regional);
     if (latest) {
       sawRegional = true;
       const { available, confidence } = deriveRegionalAvailability(latest);
-      const targetIds = await abaBurnHospitalIds(src.state);
-      hospitals += targetIds.length;
-      for (const hospitalId of targetIds) {
+      const targets = await abaBurnFanoutTargets(src.state);
+      hospitals += targets.length;
+      for (const target of targets) {
+        const bedsAvailable = estimateBedsAvailable(latest, target.beds_total);
         const { error } = await db.from("capacity_signals").insert({
-          hospital_id: hospitalId,
+          hospital_id: target.id,
           available,
           confidence,
           source: "tinyfish",
+          beds_available: bedsAvailable,
           raw_payload: {
             granularity: "regional",
             report_date: latest.report_date ?? null,
@@ -318,6 +350,8 @@ export async function ingestScrapedRows(
             pediatric_bed_occupancy_pct: latest.pediatric_bed_occupancy_pct ?? null,
             ed_boarders: latest.ed_boarders ?? null,
             capacity_strain: latest.capacity_strain ?? null,
+            beds_total: target.beds_total,
+            beds_available_estimate_basis: "statewide_adult_occupancy_x_beds_total",
           },
         });
         if (!error) signals += 1;
