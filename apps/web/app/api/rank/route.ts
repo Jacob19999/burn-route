@@ -12,22 +12,27 @@ import {
   type PatientProfile,
   type RankedCandidate,
   type RoutingRecommendation,
+  type StagedTransferPlan,
 } from "@triaggent/shared";
 import { createRoutingEngine } from "@triaggent/routing-engine";
-import { burnPack, classifyAbaCriteria } from "@triaggent/criteria-pack-burn";
-import { supabaseCapabilityRegistry } from "@triaggent/capability-registry";
+import { burnPack, classifyAbaCriteria, evaluateBurnDecision } from "@triaggent/criteria-pack-burn";
+import {
+  resilientCapabilityRegistry,
+  hasSupabaseServiceConfig,
+  getOfflineHospitalMetadata,
+} from "@triaggent/capability-registry";
 import { dualModeTransport } from "@triaggent/transport";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Mirror of services/api/src/handlers/rank.ts — same engine, same packages.
-// Lives here so the intake form can call it during dev without the AWS deploy.
-// Production path swaps this out for api.triaggent.com once Cloudflare + Lambda are up.
+const registry = resilientCapabilityRegistry();
+const transport = dualModeTransport();
+
 const engine = createRoutingEngine({
   pack: burnPack,
-  registry: supabaseCapabilityRegistry(),
-  transport: dualModeTransport(),
+  registry,
+  transport,
 });
 
 export async function POST(req: Request) {
@@ -138,63 +143,117 @@ export async function POST(req: Request) {
       string,
       { acceptsCriteria?: string; requiredFields?: string[]; sourceUrl?: string }
     >();
-    if (ids.length) {
-      const [capsRes, hospRes] = await Promise.all([
-        supabaseService()
-          .from("capacity_signals")
-          .select("hospital_id, available, confidence, beds_available, source, expires_at, observed_at")
-          .in("hospital_id", ids)
-          .gt("expires_at", new Date().toISOString())
-          .order("observed_at", { ascending: false }),
-        supabaseService()
-          .from("hospitals")
-          .select("id, metadata")
-          .in("id", ids),
-      ]);
-      for (const row of capsRes.data ?? []) {
-        const id = row.hospital_id as string;
-        if (!caps.has(id)) caps.set(id, {
-          available: row.available as string,
-          confidence: Number(row.confidence ?? 0),
-          bedsAvailable: row.beds_available == null ? null : Number(row.beds_available),
-          source: ((row.source as string) ?? "cache") as CapSource,
-          observedAt: row.observed_at as string,
-        });
-      }
-      for (const row of hospRes.data ?? []) {
-        const raw = (row.metadata as Record<string, unknown> | null | undefined)?.transfer_protocol;
-        if (!raw || typeof raw !== "object") continue;
-        const obj = raw as Record<string, unknown>;
-        const accepts = typeof obj.accepts_criteria === "string" ? obj.accepts_criteria : undefined;
-        const fields = Array.isArray(obj.required_fields)
-          ? (obj.required_fields as unknown[]).filter((x): x is string => typeof x === "string")
-          : undefined;
-        if (accepts || (fields && fields.length > 0)) {
-          transferProtocols.set(row.id as string, {
-            acceptsCriteria: accepts,
-            requiredFields: fields,
-            sourceUrl: typeof obj.source_url === "string" ? obj.source_url : undefined,
+    if (ids.length && hasSupabaseServiceConfig()) {
+      try {
+        const [capsRes, hospRes] = await Promise.all([
+          supabaseService()
+            .from("capacity_signals")
+            .select("hospital_id, available, confidence, beds_available, source, expires_at, observed_at")
+            .in("hospital_id", ids)
+            .gt("expires_at", new Date().toISOString())
+            .order("observed_at", { ascending: false }),
+          supabaseService()
+            .from("hospitals")
+            .select("id, metadata")
+            .in("id", ids),
+        ]);
+        for (const row of capsRes.data ?? []) {
+          const id = row.hospital_id as string;
+          if (!caps.has(id)) caps.set(id, {
+            available: row.available as string,
+            confidence: Number(row.confidence ?? 0),
+            bedsAvailable: row.beds_available == null ? null : Number(row.beds_available),
+            source: ((row.source as string) ?? "cache") as CapSource,
+            observedAt: row.observed_at as string,
           });
         }
+        for (const row of hospRes.data ?? []) {
+          const raw = (row.metadata as Record<string, unknown> | null | undefined)?.transfer_protocol;
+          if (!raw || typeof raw !== "object") continue;
+          const obj = raw as Record<string, unknown>;
+          const accepts = typeof obj.accepts_criteria === "string" ? obj.accepts_criteria : undefined;
+          const fields = Array.isArray(obj.required_fields)
+            ? (obj.required_fields as unknown[]).filter((x): x is string => typeof x === "string")
+            : undefined;
+          if (accepts || (fields && fields.length > 0)) {
+            transferProtocols.set(row.id as string, {
+              acceptsCriteria: accepts,
+              requiredFields: fields,
+              sourceUrl: typeof obj.source_url === "string" ? obj.source_url : undefined,
+            });
+          }
+        }
+      } catch {
+        // Fall back gracefully to offline metadata below if DB query errors
       }
     }
     const enriched = unionCandidates.map((c) => {
       const hit = caps.get(c.hospitalId);
-      const beds = hit?.bedsAvailable ?? null;
+      const offline = getOfflineHospitalMetadata(c.hospitalId);
+      const beds = hit ? (hit.bedsAvailable ?? null) : (offline?.bedsAvailable ?? null);
       const bedsSufficient = beds == null ? null : beds >= patientCount;
-      const transferProtocol = transferProtocols.get(c.hospitalId);
+      const transferProtocol = transferProtocols.get(c.hospitalId) ?? offline?.transferProtocol;
       return {
         ...c,
-        capacityConfidence: hit?.confidence ?? 0,
-        capacityAvailable: hit?.available ?? "unknown",
+        capacityConfidence: hit ? hit.confidence : (offline ? 0.85 : 0),
+        capacityAvailable: hit?.available ?? offline?.capacityAvailable ?? "unknown",
         bedsAvailable: beds,
         bedsSufficient,
-        callToConfirm: !hit || bedsSufficient === false,
-        capacitySource: hit?.source ?? "unknown",
-        capacityObservedAt: hit?.observedAt,
+        callToConfirm: hit ? bedsSufficient === false : !offline,
+        capacitySource: hit?.source ?? (offline ? "cache" : "unknown"),
+        capacityObservedAt: hit?.observedAt ?? (offline ? new Date().toISOString() : undefined),
         ...(transferProtocol ? { transferProtocol } : {}),
       };
     });
+
+    const burnDecision = evaluateBurnDecision(parsed.data);
+    let stagedTransfer: StagedTransferPlan | undefined;
+    if (burnDecision.routePolicy === "trauma_first_then_burn_center" && enriched.length > 0) {
+      const leg1Cand = enriched[0]!;
+      const burnPool = await registry
+        .findWithinRadius({
+          center: leg1Cand.location,
+          radiusMiles: 400,
+          requiredTags: ["aba_verified_burn"],
+        })
+        .catch(() => []);
+      const leg2Dest = burnPool.find((b) => b.hospitalId !== leg1Cand.hospitalId) ?? burnPool[0];
+      let leg2Est = leg2Dest
+        ? await transport.estimate(leg1Cand.location, leg2Dest.location).catch(() => null)
+        : null;
+      stagedTransfer = {
+        active: true,
+        routePolicy: burnDecision.routePolicy,
+        rationale: burnDecision.summary,
+        leg1: {
+          hospitalId: leg1Cand.hospitalId,
+          name: leg1Cand.name,
+          location: leg1Cand.location,
+          city: leg1Cand.city,
+          state: leg1Cand.state,
+          role: "Leg 1: Level 1 Trauma Stabilization",
+          transportMinutes: leg1Cand.transportMinutes,
+          transportMode: leg1Cand.transportMode,
+        },
+        ...(leg2Dest
+          ? {
+              leg2: {
+                hospitalId: leg2Dest.hospitalId,
+                name: leg2Dest.name,
+                location: leg2Dest.location,
+                city: leg2Dest.city,
+                state: leg2Dest.state,
+                role: "Leg 2: Definitive ABA Burn Center Transfer",
+                transportMinutes:
+                  leg2Est?.recommendedMode === "air"
+                    ? (leg2Est.airMinutes ?? Math.round(leg2Dest.distanceMiles))
+                    : (leg2Est?.groundMinutes ?? Math.round(leg2Dest.distanceMiles)),
+                transportMode: leg2Est?.recommendedMode ?? "ground",
+              },
+            }
+          : {}),
+      };
+    }
 
     // Per-patient allocation.
     const bedsMap = new Map<string, number | null>(
@@ -237,54 +296,53 @@ export async function POST(req: Request) {
     const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
     const userAgent = req.headers.get("user-agent") ?? null;
     const isCohort = patients.length > 1;
-    (async () => {
-      const db = supabaseService();
-      // patients_json is set only on cohort rows — single-patient upserts
-      // never touch the column, so this path survives even if migration
-      // 0018 hasn't been applied yet.
-      const row: Record<string, unknown> = {
-        id: caseId,
-        created_by: physicianId,
-        age_years: parsed.data.ageYears,
-        weight_kg: parsed.data.weightKg ?? null,
-        tbsa_percent: parsed.data.tbsaPercent,
-        mechanism: parsed.data.mechanism,
-        additional_mechanisms: parsed.data.additionalMechanisms,
-        inhalation_injury: parsed.data.inhalationInjury,
-        comorbidities: parsed.data.comorbidities,
-        notes: parsed.data.notes ?? null,
-        patient_location: `SRID=4326;POINT(${resolved.lng} ${resolved.lat})`,
-        degradation_tier: recommendation.tier,
-        recommended_hospital_id: recommendation.candidates[0]?.hospitalId ?? null,
-        status: "routed",
-      };
-      if (isCohort) row.patients_json = { patients, assignments };
-      const { error: caseErr } = await db.from("cases").upsert(row);
-      if (caseErr) {
-        // Without this log, a failed upsert here causes /api/cases/[id]/confirm
-        // to later 404 with no indication of why the row is missing.
-        console.error("[rank] cases upsert failed", { caseId, error: caseErr });
-      }
-      await db.from("audit_log").insert({
-        case_id: caseId,
-        actor: physicianId ? `clerk:${physicianId}` : "system:rank_handler",
-        action: "rank_served",
-        payload: {
-          tier: recommendation.tier,
-          candidates: recommendation.candidates.map((c) => ({
-            hospital_id: c.hospitalId,
-            transport_minutes: c.transportMinutes,
-            transport_mode: c.transportMode,
-          })),
+    if (hasSupabaseServiceConfig()) {
+      (async () => {
+        const db = supabaseService();
+        const row: Record<string, unknown> = {
+          id: caseId,
+          created_by: physicianId,
+          age_years: parsed.data.ageYears,
+          weight_kg: parsed.data.weightKg ?? null,
+          tbsa_percent: parsed.data.tbsaPercent,
+          mechanism: parsed.data.mechanism,
+          additional_mechanisms: parsed.data.additionalMechanisms,
+          inhalation_injury: parsed.data.inhalationInjury,
           comorbidities: parsed.data.comorbidities,
-        },
-        ip_address: ip,
-        user_agent: userAgent,
-      });
-    })().catch(() => {});
+          notes: parsed.data.notes ?? null,
+          patient_location: `SRID=4326;POINT(${resolved.lng} ${resolved.lat})`,
+          degradation_tier: recommendation.tier,
+          recommended_hospital_id: recommendation.candidates[0]?.hospitalId ?? null,
+          status: "routed",
+        };
+        if (isCohort) row.patients_json = { patients, assignments };
+        const { error: caseErr } = await db.from("cases").upsert(row);
+        if (caseErr) {
+          console.error("[rank] cases upsert failed", { caseId, error: caseErr });
+        }
+        await db.from("audit_log").insert({
+          case_id: caseId,
+          actor: physicianId ? `clerk:${physicianId}` : "system:rank_handler",
+          action: "rank_served",
+          payload: {
+            tier: recommendation.tier,
+            candidates: recommendation.candidates.map((c) => ({
+              hospital_id: c.hospitalId,
+              transport_minutes: c.transportMinutes,
+              transport_mode: c.transportMode,
+            })),
+            comorbidities: parsed.data.comorbidities,
+          },
+          ip_address: ip,
+          user_agent: userAgent,
+        });
+      })().catch(() => {});
+    }
 
     return NextResponse.json({
       ...recommendation,
+      burnDecision,
+      ...(stagedTransfer ? { stagedTransfer } : {}),
       candidates: enriched,
       patientLocation: { lat: resolved.lat, lng: resolved.lng, source: resolved.source },
       patientCount,

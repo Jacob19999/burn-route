@@ -1,4 +1,4 @@
-import { claudeClient, CLAUDE_MODEL_FAST } from "@triaggent/shared";
+import { graniteChat, GRANITE_MODELS } from "@triaggent/shared";
 import type { RoutingRecommendation, CaseInput } from "@triaggent/shared";
 
 // Per Triaggent.md L561: "Build transfer document generator: Claude
@@ -59,14 +59,28 @@ export async function composeTransferFields(
     recommended: top ? { name: top.name, reasoning: top.reasoning, transportMinutes: top.transportMinutes, transportMode: top.transportMode } : null,
   };
 
-  const resp = await claudeClient().messages.create({
-    model: CLAUDE_MODEL_FAST,
-    max_tokens: 600,
+  const res = await graniteChat({
+    model: GRANITE_MODELS.fast,
+    maxTokens: 600,
     system: SYSTEM_PROMPT,
-    messages: [{ role: "user", content: `Compose transfer fields for:\n${JSON.stringify(payload, null, 2)}` }],
+    user: `Compose transfer fields for:\n${JSON.stringify(payload, null, 2)}`,
   });
 
-  const text = resp.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+  if (!res) {
+    const aba = recommendation.abaCriteria;
+    return {
+      impression: `${caseInput.ageYears}yo patient with ${caseInput.tbsaPercent}% TBSA ${caseInput.mechanism} burn.`,
+      concerns: caseInput.inhalationInjury ? ["Evaluate airway / suspected inhalation injury prior to transport."] : [],
+      handoff_instructions: [
+        "Confirm vital signs, IV access, fluid intake, analgesia, and tetanus status with receiving team.",
+      ],
+      aba_rationale: aba
+        ? (aba.met ? `Meets ABA criteria: ${aba.triggers.join(", ")}.` : `Optional transfer - ABA criteria not met: ${aba.reason}`)
+        : "ABA criteria evaluation attached in triage packet.",
+    };
+  }
+
+  const text = res.text;
   const jsonMatch = text.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     return { impression: "Clinical impression unavailable.", concerns: [], handoff_instructions: [], aba_rationale: "" };

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseService } from "@triaggent/shared";
+import { hasSupabaseServiceConfig } from "@triaggent/capability-registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,20 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (body.transportMode !== "ground" && body.transportMode !== "air") {
     return NextResponse.json({ error: "transportMode must be ground|air" }, { status: 422 });
   }
+  if (!hasSupabaseServiceConfig()) {
+    return NextResponse.json({
+      ok: true,
+      mode: "local_demo",
+      case: {
+        id: caseId,
+        status: "routed",
+        selected_hospital_id: body.selectedHospitalId,
+        confirmed_transport_mode: body.transportMode,
+        confirmed_at: new Date().toISOString(),
+      },
+    });
+  }
+
   const db = supabaseService();
   // maybeSingle() so a zero-row update returns {data: null, error: null}
   // instead of the cryptic PGRST116 "multiple (or no) rows returned" that

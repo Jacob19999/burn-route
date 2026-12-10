@@ -21,6 +21,54 @@ export const CapabilityTagSchema = z.enum([
 ]);
 export type CapabilityTag = z.infer<typeof CapabilityTagSchema>;
 
+export const BurnDepthSchema = z.enum([
+  "superficial",
+  "partial_superficial",
+  "partial_deep",
+  "full_thickness",
+  "mixed",
+  "unknown",
+]);
+export type BurnDepth = z.infer<typeof BurnDepthSchema>;
+
+export const BurnRegionSchema = z.enum([
+  "face",
+  "hands",
+  "feet",
+  "genitalia",
+  "perineum",
+  "major_joints",
+  "circumferential",
+  "other",
+]);
+export type BurnRegion = z.infer<typeof BurnRegionSchema>;
+
+export const ElectricalVoltageSchema = z.enum([
+  "none",
+  "low",
+  "high",
+  "lightning",
+  "unknown",
+]);
+export type ElectricalVoltage = z.infer<typeof ElectricalVoltageSchema>;
+
+export const InhalationSignSchema = z.enum([
+  "facial_flash",
+  "singed_hairs",
+  "smoke_exposure",
+  "carbonaceous_sputum",
+  "hoarseness",
+  "stridor",
+]);
+export type InhalationSign = z.infer<typeof InhalationSignSchema>;
+
+export const TransferOriginTypeSchema = z.enum([
+  "scene",
+  "local_facility",
+  "trauma_center",
+]);
+export type TransferOriginType = z.infer<typeof TransferOriginTypeSchema>;
+
 // Burn mechanism taxonomy. Kept as a module-level schema so intake, rules,
 // prompts, and admin mappers can all import the same source of truth.
 export const MechanismSchema = z.enum([
@@ -52,6 +100,15 @@ export const PatientProfileSchema = z.object({
   additionalMechanisms: z.array(MechanismSchema).max(6).default([]),
   inhalationInjury: z.boolean().default(false),
   comorbidities: z.array(z.string()).default([]),
+  burnDepth: BurnDepthSchema.optional(),
+  burnRegions: z.array(BurnRegionSchema).optional(),
+  electricalVoltage: ElectricalVoltageSchema.optional(),
+  inhalationSigns: z.array(InhalationSignSchema).optional(),
+  poorlyControlledPain: z.boolean().optional(),
+  concomitantTrauma: z.boolean().optional(),
+  traumaDominant: z.boolean().optional(),
+  specialRehabNeeds: z.boolean().optional(),
+  chemicalAgent: z.string().max(120).optional(),
 });
 export type PatientProfile = z.infer<typeof PatientProfileSchema>;
 
@@ -69,6 +126,18 @@ export const CaseInputBaseSchema = z.object({
   inhalationInjury: z.boolean().default(false),
   comorbidities: z.array(z.string()).default([]),
   notes: z.string().max(2000).optional(),
+  // Extended clinical decision-table inputs (strictly optional so legacy
+  // payloads & existing scripts stay 100% compatible).
+  burnDepth: BurnDepthSchema.optional(),
+  burnRegions: z.array(BurnRegionSchema).optional(),
+  electricalVoltage: ElectricalVoltageSchema.optional(),
+  inhalationSigns: z.array(InhalationSignSchema).optional(),
+  poorlyControlledPain: z.boolean().optional(),
+  concomitantTrauma: z.boolean().optional(),
+  traumaDominant: z.boolean().optional(),
+  specialRehabNeeds: z.boolean().optional(),
+  transferOriginType: TransferOriginTypeSchema.optional(),
+  chemicalAgent: z.string().max(120).optional(),
   // Mass-casualty support: how many patients need placement under this
   // clinical profile. Default 1 for the common case.
   patientCount: z.number().int().positive().max(50).default(1),
@@ -163,7 +232,7 @@ export interface TransportBreakdown {
   // Routing provider that produced the ground leg. Drives the "Source: OSRM"
   // badge the spec §3.4 requires. Haversine is the fallback when OSRM is
   // down/unconfigured and groundMiles is estimated great-circle.
-  routingSource?: "OSRM" | "Haversine";
+  routingSource?: "AWS Location" | "OSRM" | "Haversine";
   // Air feasibility gates as computed by dualModeTransport. Surfaced here so
   // the card can render the spec §4 "reason air is not recommended" line
   // without re-running the weather / HEMS-coverage check.
@@ -218,6 +287,56 @@ export interface AbaCriteriaVerdict {
   reason: string;
 }
 
+export type BurnReferralLevel =
+  | "local_only"
+  | "consult_only"
+  | "immediate_consult_transfer_consideration"
+  | "transfer_now";
+
+export type RoutePolicy =
+  | "local_treat_and_consult"
+  | "direct_burn_center"
+  | "stabilize_local_then_burn_center"
+  | "trauma_first_then_burn_center";
+
+export type TransportUrgency = "routine" | "urgent" | "critical";
+
+export type PreferredFacilityType =
+  | "adult_burn"
+  | "pediatric_burn"
+  | "burn_plus_trauma"
+  | "trauma_then_burn";
+
+export interface BurnDecision {
+  referralLevel: BurnReferralLevel;
+  routePolicy: RoutePolicy;
+  transportUrgency: TransportUrgency;
+  requiredCapabilities: CapabilityTag[];
+  preferredFacilityType: PreferredFacilityType;
+  showPhysicianOverride: boolean;
+  reasonCodes: string[];
+  summary: string;
+}
+
+export interface StagedTransferLeg {
+  hospitalId: string;
+  name: string;
+  location: LatLng;
+  city?: string;
+  state?: string;
+  role: string;
+  transportMinutes: number;
+  transportMode: "ground" | "air";
+}
+
+export interface StagedTransferPlan {
+  active: boolean;
+  routePolicy: RoutePolicy;
+  rationale: string;
+  leg1?: StagedTransferLeg;
+  leg2?: StagedTransferLeg;
+}
+
 export interface RoutingRecommendation {
   tier: DegradationTier;
   candidates: RankedCandidate[];
@@ -226,4 +345,6 @@ export interface RoutingRecommendation {
   // Optional so Tier-C (location-only) and Tier-D (edge-cached) paths can
   // legitimately omit it — without clinical inputs the verdict is undefined.
   abaCriteria?: AbaCriteriaVerdict;
+  burnDecision?: BurnDecision;
+  stagedTransfer?: StagedTransferPlan;
 }

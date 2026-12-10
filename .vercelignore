@@ -18,6 +18,10 @@ cdk.out
 services/routing/__pycache__
 **/__pycache__
 data/nird-seed/*.csv
+data/clinical-corpus/raw
+data/clinical-corpus/triaggent_gpu_kit.tar.gz
+data/clinical-corpus/graph/passage_embeddings*.npy
+scripts/corpus/.venv
 *.tfstate
 *.tfstate.*
 .terraform

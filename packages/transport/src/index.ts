@@ -1,6 +1,7 @@
 import type { TransportCalculator, TransportEstimate } from "@triaggent/routing-engine";
 import type { LatLng } from "@triaggent/shared";
 import { osrmRoute } from "./osrm.js";
+import { awsLocationRoute } from "./aws-location.js";
 import {
   airTime,
   HEMS_ACTIVATION_MIN,
@@ -15,6 +16,8 @@ import { coveringBase } from "./hems.js";
 const METERS_PER_MILE = 1609.344;
 
 export interface DualModeConfig {
+  awsLocationApiKey?: string;
+  awsLocationRegion?: string;
   osrmBaseUrl?: string;
   // Minimum minutes saved before preferring air over ground.
   airPreferenceThresholdMinutes?: number;
@@ -30,16 +33,31 @@ export interface ExtendedTransportEstimate extends TransportEstimate {
 }
 
 export function dualModeTransport(config: DualModeConfig = {}): TransportCalculator {
+  const awsLocationApiKey = config.awsLocationApiKey ?? process.env.AWS_LOCATION_API_KEY;
+  const awsLocationRegion =
+    config.awsLocationRegion ?? process.env.AWS_LOCATION_REGION ?? process.env.AWS_REGION ?? "us-east-2";
   const osrmBaseUrl = config.osrmBaseUrl ?? process.env.OSRM_BASE_URL;
   const airPreferenceThresholdMinutes = config.airPreferenceThresholdMinutes ?? 20;
 
   return {
     async estimate(from: LatLng, to: LatLng): Promise<TransportEstimate> {
-      // Ground via OSRM (null if OSRM unavailable — signals D-tier fallback upstream)
+      // Ground via Amazon Location Routes v2 first, then OSRM fallback (null signals D-tier upstream)
       let groundMinutes: number | null = null;
       let groundMiles: number | null = null;
-      let routingSource: "OSRM" | "Haversine" | undefined;
-      if (osrmBaseUrl) {
+      let routingSource: "AWS Location" | "OSRM" | "Haversine" | undefined;
+      if (awsLocationApiKey) {
+        try {
+          const ground = await awsLocationRoute(awsLocationApiKey, awsLocationRegion, from, to);
+          if (ground) {
+            groundMinutes = Math.round(ground.durationSec / 60);
+            groundMiles = Math.round((ground.distanceMeters / METERS_PER_MILE) * 10) / 10;
+            routingSource = "AWS Location";
+          }
+        } catch {
+          // Network error on AWS Location — fall through to OSRM or unavailable.
+        }
+      }
+      if (groundMinutes === null && osrmBaseUrl) {
         try {
           const ground = await osrmRoute(osrmBaseUrl, from, to);
           if (ground) {
@@ -114,9 +132,16 @@ export async function detailedEstimate(
   to: LatLng,
   config: DualModeConfig = {},
 ): Promise<ExtendedTransportEstimate> {
+  const awsLocationApiKey = config.awsLocationApiKey ?? process.env.AWS_LOCATION_API_KEY;
+  const awsLocationRegion =
+    config.awsLocationRegion ?? process.env.AWS_LOCATION_REGION ?? process.env.AWS_REGION ?? "us-east-2";
   const osrmBaseUrl = config.osrmBaseUrl ?? process.env.OSRM_BASE_URL;
   let groundMinutes: number | null = null;
-  if (osrmBaseUrl) {
+  if (awsLocationApiKey) {
+    const ground = await awsLocationRoute(awsLocationApiKey, awsLocationRegion, from, to).catch(() => null);
+    if (ground) groundMinutes = Math.round(ground.durationSec / 60);
+  }
+  if (groundMinutes === null && osrmBaseUrl) {
     const ground = await osrmRoute(osrmBaseUrl, from, to).catch(() => null);
     if (ground) groundMinutes = Math.round(ground.durationSec / 60);
   }
@@ -152,7 +177,7 @@ export async function detailedEstimate(
   if (groundMinutes === null && recommendedMode === "air") {
     rationaleParts.push("ground route unreachable (likely water crossing) — air selected");
   } else if (groundMinutes === null) {
-    rationaleParts.push("ground routing unavailable (OSRM not reachable)");
+    rationaleParts.push("ground routing unavailable (AWS Location / OSRM not reachable)");
   }
   if (coverageGated) rationaleParts.push(`no HEMS base within range of ${from.lat.toFixed(2)},${from.lng.toFixed(2)}`);
   if (weatherGated && metar) rationaleParts.push(`weather below HEMS VFR mins at ${metar.station ?? "nearest station"}`);
@@ -171,6 +196,7 @@ export async function detailedEstimate(
 
 export type { TransportCalculator, TransportEstimate };
 export { osrmRoute } from "./osrm.js";
+export { awsLocationRoute, type AwsLocationRoute } from "./aws-location.js";
 export {
   airTime,
   haversineNm,

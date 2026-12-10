@@ -61,9 +61,27 @@ interface Candidate {
   capabilityScore: number;
 }
 
+interface StagedLeg {
+  hospitalId: string;
+  name: string;
+  location: { lat: number; lng: number };
+  role: string;
+  transportMinutes: number;
+  transportMode: "ground" | "air";
+}
+
+interface StagedTransferPlan {
+  active: boolean;
+  routePolicy: string;
+  rationale: string;
+  leg1?: StagedLeg;
+  leg2?: StagedLeg;
+}
+
 interface Props {
   patient: { lat: number; lng: number };
   candidates: Candidate[];
+  stagedTransfer?: StagedTransferPlan;
 }
 
 function FitBounds({ points }: { points: Array<[number, number]> }) {
@@ -119,7 +137,7 @@ function dedupePositions(
   );
 }
 
-export function RouteMap({ patient, candidates }: Props) {
+export function RouteMap({ patient, candidates, stagedTransfer }: Props) {
   // Render every ranked candidate, not just a top slice — the list on the
   // right shows all of them, so the map should too. Filter only candidates
   // that actually have usable coords.
@@ -130,6 +148,8 @@ export function RouteMap({ patient, candidates }: Props) {
   const points: Array<[number, number]> = [
     [patient.lat, patient.lng],
     ...positions.map((p) => p.actual),
+    ...(stagedTransfer?.leg1 ? [[stagedTransfer.leg1.location.lat, stagedTransfer.leg1.location.lng] as [number, number]] : []),
+    ...(stagedTransfer?.leg2 ? [[stagedTransfer.leg2.location.lat, stagedTransfer.leg2.location.lng] as [number, number]] : []),
   ];
 
   // Route-line color fades with rank so the primary recommendation pops and
@@ -192,6 +212,34 @@ export function RouteMap({ patient, candidates }: Props) {
             </div>
           );
         })}
+        {stagedTransfer?.active && stagedTransfer.leg1 && stagedTransfer.leg2 && (
+          <>
+            <Polyline
+              positions={[
+                [patient.lat, patient.lng],
+                [stagedTransfer.leg1.location.lat, stagedTransfer.leg1.location.lng],
+              ]}
+              pathOptions={{ color: "#dc2626", weight: 4.5, opacity: 0.95 }}
+            />
+            <Polyline
+              positions={[
+                [stagedTransfer.leg1.location.lat, stagedTransfer.leg1.location.lng],
+                [stagedTransfer.leg2.location.lat, stagedTransfer.leg2.location.lng],
+              ]}
+              pathOptions={{ color: "#2563eb", weight: 4, dashArray: "10,6", opacity: 0.9 }}
+            />
+            <Marker
+              position={[stagedTransfer.leg2.location.lat, stagedTransfer.leg2.location.lng]}
+              icon={rankedIcon(2, false)}
+            >
+              <Popup>
+                <strong>{stagedTransfer.leg2.role}</strong>
+                <br />
+                {stagedTransfer.leg2.name} (~{stagedTransfer.leg2.transportMinutes} min {stagedTransfer.leg2.transportMode} post-stabilization)
+              </Popup>
+            </Marker>
+          </>
+        )}
       </MapContainer>
     </div>
   );

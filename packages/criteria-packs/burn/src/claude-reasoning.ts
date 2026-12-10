@@ -1,6 +1,6 @@
 import type { CaseInput } from "@triaggent/shared";
 import type { CandidateContext } from "@triaggent/routing-engine";
-import { claudeClient, CLAUDE_MODEL_FAST } from "@triaggent/shared";
+import { graniteChat, GRANITE_MODELS } from "@triaggent/shared";
 import { ABA_CRITERIA_GROUNDING } from "./grounding.js";
 
 const SYSTEM_PROMPT = `You are the clinical reasoning module inside Triaggent, a burn-center triage system.
@@ -10,13 +10,15 @@ ABA GROUNDING CONTEXT
 ---------------------
 ${ABA_CRITERIA_GROUNDING}`;
 
-export async function claudeReasoningPass(
+/**
+ * Generates concise candidate hospital rationale via IBM Granite (Bob Inference API).
+ * Returns {} when no LLM key is configured or on failure so deterministic rule reasoning remains intact.
+ */
+export async function graniteReasoningPass(
   caseInput: CaseInput,
   candidates: CandidateContext[],
 ): Promise<Record<string, string>> {
   if (candidates.length === 0) return {};
-
-  const client = claudeClient();
 
   const payload = {
     case: {
@@ -26,6 +28,11 @@ export async function claudeReasoningPass(
       mechanism: caseInput.mechanism,
       additionalMechanisms: caseInput.additionalMechanisms ?? [],
       inhalationInjury: caseInput.inhalationInjury,
+      burnDepth: caseInput.burnDepth ?? null,
+      burnRegions: caseInput.burnRegions ?? [],
+      electricalVoltage: caseInput.electricalVoltage ?? null,
+      concomitantTrauma: caseInput.concomitantTrauma ?? false,
+      traumaDominant: caseInput.traumaDominant ?? false,
       comorbidities: caseInput.comorbidities,
       notes: caseInput.notes ?? null,
     },
@@ -39,18 +46,15 @@ export async function claudeReasoningPass(
 
   const userText = `Produce a JSON object mapping hospitalId → one-sentence reasoning. ONLY return JSON, nothing else.\n\nCase + candidates:\n${JSON.stringify(payload, null, 2)}`;
 
-  const resp = await client.messages.create({
-    model: CLAUDE_MODEL_FAST,
-    max_tokens: 1024,
+  const res = await graniteChat({
+    model: GRANITE_MODELS.fast,
+    maxTokens: 1024,
     system: SYSTEM_PROMPT,
-    messages: [{ role: "user", content: userText }],
+    user: userText,
   });
+  if (!res) return {};
 
-  const text = resp.content
-    .map((b) => (b.type === "text" ? b.text : ""))
-    .join("");
-
-  const match = text.match(/\{[\s\S]*\}/);
+  const match = res.text.match(/\{[\s\S]*\}/);
   if (!match) return {};
 
   try {
@@ -64,3 +68,5 @@ export async function claudeReasoningPass(
     return {};
   }
 }
+
+export const claudeReasoningPass = graniteReasoningPass;

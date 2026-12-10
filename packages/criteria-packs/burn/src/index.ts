@@ -1,7 +1,7 @@
 import { CaseInputSchema, type CaseInput, type CapabilityTag } from "@triaggent/shared";
 import type { CriteriaPack, CandidateContext } from "@triaggent/routing-engine";
-import { evaluateCase, uniqueRequiredTags } from "./rules.js";
-import { claudeReasoningPass } from "./claude-reasoning.js";
+import { evaluateBurnDecision, evaluateCase, uniqueRequiredTags } from "./rules.js";
+import { claudeReasoningPass, graniteReasoningPass } from "./claude-reasoning.js";
 
 // Scoring weights applied on top of rule hits.
 const CAP_TAG_WEIGHTS: Partial<Record<CapabilityTag, number>> = {
@@ -20,6 +20,11 @@ export const burnPack: CriteriaPack<CaseInput> = {
   },
 
   requiredCapabilities(caseInput) {
+    const decision = evaluateBurnDecision(caseInput);
+    if (decision.routePolicy === "trauma_first_then_burn_center") {
+      // Primary first-leg candidates must hold Level 1 trauma capability.
+      return ["level_1_trauma"];
+    }
     const hits = evaluateCase(caseInput);
     const tags = uniqueRequiredTags(hits);
     // Always require ABA verification as the floor for a burn case.
@@ -77,6 +82,6 @@ export const burnPack: CriteriaPack<CaseInput> = {
 };
 
 export default burnPack;
-export { evaluateCase, uniqueRequiredTags, classifyAbaCriteria } from "./rules.js";
-export { claudeReasoningPass } from "./claude-reasoning.js";
+export { evaluateBurnDecision, evaluateCase, uniqueRequiredTags, classifyAbaCriteria } from "./rules.js";
+export { claudeReasoningPass, graniteReasoningPass } from "./claude-reasoning.js";
 export { ABA_CRITERIA_GROUNDING } from "./grounding.js";

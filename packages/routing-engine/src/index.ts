@@ -53,7 +53,7 @@ export interface TransportEstimate {
   // Which routing provider produced the ground leg. "OSRM" for a real
   // OSRM response; "Haversine" when OSRM is down/unconfigured and the
   // caller fell back to a great-circle estimate.
-  routingSource?: "OSRM" | "Haversine";
+  routingSource?: "AWS Location" | "OSRM" | "Haversine";
   // Air feasibility gates — spec §4 "reason air is not recommended". Already
   // computed inside dualModeTransport; surfaced here so the engine can
   // echo them into TransportBreakdown without re-running weather / HEMS

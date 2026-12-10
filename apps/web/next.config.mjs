@@ -20,9 +20,18 @@ const nextConfig = {
     "@triaggent/criteria-pack-burn",
     "@triaggent/capability-registry",
     "@triaggent/transport",
+    "@triaggent/clinical-rag",
   ],
   experimental: {
     typedRoutes: true,
+    outputFileTracingIncludes: {
+      "/api/**": [
+        "../../data/clinical-corpus/processed/passages.jsonl",
+        "../../data/clinical-corpus/graph/clinical_graph.v1.json",
+        "../../data/clinical-corpus/graph/passage_neighbors.v1.json",
+        "../../data/clinical-corpus/graph/PIPELINE_COMPLETE.json",
+      ],
+    },
   },
   webpack(config) {
     // Resolve `.js` import specifiers in workspace TS packages to their `.ts` source.

@@ -4,8 +4,22 @@ import { useState, useCallback, useMemo, useEffect, useRef, type FormEvent, type
 import dynamic from "next/dynamic";
 import { resolveZip, splitZipEntry, type SplitZipOption } from "@triaggent/shared/geocode";
 import { deriveAirState } from "@triaggent/shared/air-state";
-import { buildPrenotifScript, type Mechanism } from "@triaggent/shared";
+import {
+  buildPrenotifScript,
+  type BurnDecision,
+  type BurnDepth,
+  type BurnRegion,
+  type ElectricalVoltage,
+  type InhalationSign,
+  type Mechanism,
+  type StagedTransferPlan,
+  type TransferOriginType,
+} from "@triaggent/shared";
+import type { ClinicalTriageBundle } from "@triaggent/clinical-rag/types";
 import { MnTransferModal } from "./MnTransferModal";
+import { DemoPresetStrip, ExtendedClinicalFields } from "./ExtendedClinicalFields";
+import type { DemoPreset } from "./demoPresets";
+import { TriageCommandTabs } from "./TriageCommandTabs";
 import { loadIntakeCache, saveIntakeCache, clearIntakeCache } from "./intakeCache";
 import {
   Card,
@@ -59,7 +73,7 @@ interface TransportBreakdown {
   cruiseKnots: number;
   // Spec-alignment fields (see @triaggent/shared TransportBreakdown).
   timeSavedMinutes?: number;
-  routingSource?: "OSRM" | "Haversine";
+  routingSource?: "AWS Location" | "OSRM" | "Haversine";
   weatherGated?: boolean;
   coverageGated?: boolean;
 }
@@ -138,6 +152,8 @@ interface RoutingRecommendation {
     distinctHospitals?: number;
   };
   abaCriteria?: AbaCriteriaVerdict;
+  burnDecision?: BurnDecision;
+  stagedTransfer?: StagedTransferPlan;
   patients?: PatientProfileView[];
   assignments?: PatientAssignmentView[];
 }
@@ -341,6 +357,18 @@ export function IntakeForm() {
   const [additionalMechanisms, setAdditionalMechanisms] = useState<Mechanism[]>([]);
   const [inhalation, setInhalation] = useState(false);
   const [comorbidities, setComorbidities] = useState<Set<string>>(new Set());
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [weightKg, setWeightKg] = useState("");
+  const [burnDepth, setBurnDepth] = useState<BurnDepth>("unknown");
+  const [burnRegions, setBurnRegions] = useState<BurnRegion[]>([]);
+  const [electricalVoltage, setElectricalVoltage] = useState<ElectricalVoltage>("none");
+  const [inhalationSigns, setInhalationSigns] = useState<InhalationSign[]>([]);
+  const [poorlyControlledPain, setPoorlyControlledPain] = useState(false);
+  const [concomitantTrauma, setConcomitantTrauma] = useState(false);
+  const [traumaDominant, setTraumaDominant] = useState(false);
+  const [transferOriginType, setTransferOriginType] = useState<TransferOriginType>("scene");
+  const [chemicalAgent, setChemicalAgent] = useState("");
+  const [notes, setNotes] = useState("");
 
   // Keep the inhalation chip and the inhalationInjury boolean bidirectionally
   // synced — whichever one the physician touches, the other follows, so a
@@ -448,6 +476,9 @@ export function IntakeForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RoutingRecommendation | null>(null);
+  const [triage, setTriage] = useState<ClinicalTriageBundle | null>(null);
+  const [triageLoading, setTriageLoading] = useState(false);
+  const [triageError, setTriageError] = useState<string | null>(null);
   const [docs, setDocs] = useState<DocumentsResponse | null>(null);
   const [docsLoading, setDocsLoading] = useState(false);
   // True while re-rendering docs after a physician override (non-#1 pick or
@@ -527,7 +558,19 @@ export function IntakeForm() {
     }
     if (typeof f.inhalation === "boolean") setInhalation(f.inhalation);
     if (Array.isArray(f.comorbidities)) setComorbidities(new Set(f.comorbidities));
+    if (typeof f.weightKg === "string") setWeightKg(f.weightKg);
+    if (typeof f.burnDepth === "string") setBurnDepth(f.burnDepth as BurnDepth);
+    if (Array.isArray(f.burnRegions)) setBurnRegions(f.burnRegions as BurnRegion[]);
+    if (typeof f.electricalVoltage === "string") setElectricalVoltage(f.electricalVoltage as ElectricalVoltage);
+    if (Array.isArray(f.inhalationSigns)) setInhalationSigns(f.inhalationSigns as InhalationSign[]);
+    if (typeof f.poorlyControlledPain === "boolean") setPoorlyControlledPain(f.poorlyControlledPain);
+    if (typeof f.concomitantTrauma === "boolean") setConcomitantTrauma(f.concomitantTrauma);
+    if (typeof f.traumaDominant === "boolean") setTraumaDominant(f.traumaDominant);
+    if (typeof f.transferOriginType === "string") setTransferOriginType(f.transferOriginType as TransferOriginType);
+    if (typeof f.chemicalAgent === "string") setChemicalAgent(f.chemicalAgent);
+    if (typeof f.notes === "string") setNotes(f.notes);
     if (cached.result) setResult(cached.result as RoutingRecommendation);
+    if (cached.triage) setTriage(cached.triage as ClinicalTriageBundle);
     if (cached.caseSnapshot) setCaseSnapshot(cached.caseSnapshot as CaseSnapshot);
     if (cached.docs) setDocs(cached.docs as DocumentsResponse);
     if (typeof cached.confirmedHospitalId === "string") {
@@ -576,8 +619,20 @@ export function IntakeForm() {
         additionalMechanisms,
         inhalation,
         comorbidities: Array.from(comorbidities),
+        weightKg,
+        burnDepth,
+        burnRegions,
+        electricalVoltage,
+        inhalationSigns,
+        poorlyControlledPain,
+        concomitantTrauma,
+        traumaDominant,
+        transferOriginType,
+        chemicalAgent,
+        notes,
       },
       result,
+      triage,
       caseSnapshot,
       docs,
       confirmedHospitalId,
@@ -601,7 +656,19 @@ export function IntakeForm() {
     additionalMechanisms,
     inhalation,
     comorbidities,
+    weightKg,
+    burnDepth,
+    burnRegions,
+    electricalVoltage,
+    inhalationSigns,
+    poorlyControlledPain,
+    concomitantTrauma,
+    traumaDominant,
+    transferOriginType,
+    chemicalAgent,
+    notes,
     result,
+    triage,
     caseSnapshot,
     docs,
     confirmedHospitalId,
@@ -634,7 +701,22 @@ export function IntakeForm() {
     setAdditionalMechanisms([]);
     setInhalation(false);
     setComorbidities(new Set());
+    setActivePresetId(null);
+    setWeightKg("");
+    setBurnDepth("unknown");
+    setBurnRegions([]);
+    setElectricalVoltage("none");
+    setInhalationSigns([]);
+    setPoorlyControlledPain(false);
+    setConcomitantTrauma(false);
+    setTraumaDominant(false);
+    setTransferOriginType("scene");
+    setChemicalAgent("");
+    setNotes("");
     setResult(null);
+    setTriage(null);
+    setTriageLoading(false);
+    setTriageError(null);
     setDocs(null);
     setDocsLoading(false);
     setDocsRegenerating(false);
@@ -757,6 +839,9 @@ export function IntakeForm() {
     e.preventDefault();
     setError(null);
     setResult(null);
+    setTriage(null);
+    setTriageLoading(false);
+    setTriageError(null);
     setDocs(null);
     setDocsLoading(false);
     setDocsRegenerating(false);
@@ -767,18 +852,17 @@ export function IntakeForm() {
     setTransferred(false);
     setConfirmError(null);
     const pcount = Math.max(1, Number(patientCount) || 1);
+    const parsedWeight = Number(weightKg);
+    const hasValidWeight = weightKg.trim() !== "" && Number.isFinite(parsedWeight) && parsedWeight > 0;
     const templateProfile = {
       ageYears: Number(age),
+      ...(hasValidWeight ? { weightKg: parsedWeight } : {}),
       tbsaPercent: Number(tbsa),
       mechanism,
       additionalMechanisms,
       inhalationInjury: inhalation || inhalationInMechanisms,
       comorbidities: Array.from(comorbidities),
     };
-    // Multi-patient cohort: patient 1 = main form fields, patients 2..N =
-    // the inline AdditionalPatientBlock entries. Each patient carries its
-    // own comorbidities (high-risk flags) — they're clinically patient-
-    // specific (one patient's diabetes doesn't modify another's case).
     const patients = pcount > 1
       ? [
           templateProfile,
@@ -795,11 +879,22 @@ export function IntakeForm() {
     const body: Record<string, unknown> = {
       patientLocation: patientLocationPayload(),
       ageYears: Number(age),
+      ...(hasValidWeight ? { weightKg: parsedWeight } : {}),
       tbsaPercent: Number(tbsa),
       mechanism,
       additionalMechanisms,
       inhalationInjury: inhalation || inhalationInMechanisms,
       comorbidities: Array.from(comorbidities),
+      burnDepth,
+      burnRegions,
+      electricalVoltage,
+      inhalationSigns,
+      poorlyControlledPain,
+      concomitantTrauma,
+      traumaDominant: concomitantTrauma ? traumaDominant : false,
+      transferOriginType,
+      ...(chemicalAgent.trim() ? { chemicalAgent: chemicalAgent.trim() } : {}),
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
       patientCount: pcount,
     };
     if (patients) body.patients = patients;
@@ -836,6 +931,28 @@ export function IntakeForm() {
       }));
       setResult(rec);
       setTimeout(() => document.getElementById("triaggent-results")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+
+      // Run 4-stage Verified Clinical RAG + AST Fluid Math + Focus Graph
+      setTriageLoading(true);
+      setTriageError(null);
+      fetch("/api/triage", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          caseId: rec.caseId,
+          caseInput: body,
+          candidates: rec.candidates,
+        }),
+      })
+        .then(async (r) => {
+          const d = await r.json();
+          if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+          setTriage(d as ClinicalTriageBundle);
+        })
+        .catch((err) => {
+          setTriageError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => setTriageLoading(false));
 
       // Case 2 live-call flow: for any hospital without a fresh cached
       // signal, kick off the Retell cascade + poll /capacity until the
@@ -1069,8 +1186,43 @@ export function IntakeForm() {
     !addrBusy &&
     (street.trim().length > 0 || (city.trim().length > 0 && stateCode.trim().length === 2));
 
+  const applyDemoPreset = useCallback((preset: DemoPreset) => {
+    setActivePresetId(preset.id);
+    setMode("zip");
+    setZip(preset.zip);
+    setSplitZipChoice(null);
+    setPatientCount("1");
+    setAge(preset.age);
+    setWeightKg(preset.weightKg);
+    setTbsa(preset.tbsa);
+    setMechanism(preset.mechanism);
+    setAdditionalMechanisms(preset.additionalMechanisms);
+    setInhalation(preset.inhalation);
+    setComorbidities(new Set(preset.comorbidities));
+    setBurnDepth(preset.burnDepth);
+    setBurnRegions(preset.burnRegions);
+    setElectricalVoltage(preset.electricalVoltage);
+    setInhalationSigns(preset.inhalationSigns);
+    setPoorlyControlledPain(preset.poorlyControlledPain);
+    setConcomitantTrauma(preset.concomitantTrauma);
+    setTraumaDominant(preset.traumaDominant);
+    setTransferOriginType(preset.transferOriginType);
+    setChemicalAgent(preset.chemicalAgent);
+    setNotes(preset.notes);
+    setResult(null);
+    setTriage(null);
+    setTriageError(null);
+    setError(null);
+  }, []);
+
+  const showElectrical =
+    mechanism === "electrical" || additionalMechanisms.includes("electrical");
+  const showChemical =
+    mechanism === "chemical" || additionalMechanisms.includes("chemical");
+
   return (
     <div className="space-y-6 pb-28 md:pb-0">
+      <DemoPresetStrip activePresetId={activePresetId} onSelect={applyDemoPreset} />
       <form onSubmit={onSubmit}>
         <Card padding="lg" className="grid gap-7">
           {/* Section 1 — Location
@@ -1305,6 +1457,43 @@ export function IntakeForm() {
 
           <Divider />
 
+          <ExtendedClinicalFields
+            weightKg={weightKg}
+            onWeightKgChange={setWeightKg}
+            burnDepth={burnDepth}
+            onBurnDepthChange={setBurnDepth}
+            burnRegions={burnRegions}
+            onToggleRegion={(reg) =>
+              setBurnRegions((prev) =>
+                prev.includes(reg) ? prev.filter((r) => r !== reg) : [...prev, reg],
+              )
+            }
+            electricalVoltage={electricalVoltage}
+            onElectricalVoltageChange={setElectricalVoltage}
+            inhalationSigns={inhalationSigns}
+            onToggleInhalationSign={(sign) =>
+              setInhalationSigns((prev) =>
+                prev.includes(sign) ? prev.filter((s) => s !== sign) : [...prev, sign],
+              )
+            }
+            poorlyControlledPain={poorlyControlledPain}
+            onPoorlyControlledPainChange={setPoorlyControlledPain}
+            concomitantTrauma={concomitantTrauma}
+            onConcomitantTraumaChange={setConcomitantTrauma}
+            traumaDominant={traumaDominant}
+            onTraumaDominantChange={setTraumaDominant}
+            transferOriginType={transferOriginType}
+            onTransferOriginTypeChange={setTransferOriginType}
+            chemicalAgent={chemicalAgent}
+            onChemicalAgentChange={setChemicalAgent}
+            notes={notes}
+            onNotesChange={setNotes}
+            showElectrical={showElectrical}
+            showChemical={showChemical}
+          />
+
+          <Divider />
+
           {/* Patient 1 comorbidities — stays grouped with the rest of
               patient 1's clinical fields above, so the additional-patient
               blocks below read as self-contained per-patient units rather
@@ -1463,6 +1652,9 @@ export function IntakeForm() {
       {result && caseSnapshot && (
         <Results
           result={result}
+          triage={triage}
+          triageLoading={triageLoading}
+          triageError={triageError}
           caseInput={caseSnapshot}
           apiBase={process.env.NEXT_PUBLIC_TRIAGGENT_API ? process.env.NEXT_PUBLIC_TRIAGGENT_API.replace(/\/$/, "") : ""}
           clientEnv={(process.env.NEXT_PUBLIC_VERCEL_ENV ?? "development") as "production" | "preview" | "development"}
@@ -2194,6 +2386,9 @@ interface DocumentsResponse {
 
 interface ResultsProps {
   result: RoutingRecommendation;
+  triage: ClinicalTriageBundle | null;
+  triageLoading: boolean;
+  triageError: string | null;
   caseInput: CaseSnapshot;
   apiBase: string;
   clientEnv: "production" | "preview" | "development";
@@ -2215,6 +2410,9 @@ interface ResultsProps {
 
 function Results({
   result,
+  triage,
+  triageLoading,
+  triageError,
   caseInput,
   apiBase,
   clientEnv,
@@ -2251,41 +2449,8 @@ function Results({
   const aba = result.abaCriteria;
   const abaMet = aba?.met === true;
   const abaNotMet = aba?.met === false;
-  return (
-    <div id="triaggent-results" className="space-y-5 scroll-mt-8">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <SectionLabel tone="accent">Recommendation</SectionLabel>
-          <h2 className="mt-1 font-display text-[22px] font-semibold tracking-tight text-ink-900 md:text-[26px]">
-            {abaNotMet ? "Ranked burn centers — courtesy" : "Ranked burn centers"}
-          </h2>
-          {abaMet && aba && aba.triggers.length > 0 && (
-            <div className="mt-1 text-[12px] text-ink-500">
-              Meets ABA criteria: <span className="text-ink-700">{aba.triggers.join(", ")}</span>
-            </div>
-          )}
-          <div className="mt-1 text-[11px] text-ink-400">
-            Case <span className="font-mono text-ink-600">{result.caseId.slice(0, 8)}</span>
-            {" · generated "}
-            <CachedAgo iso={cachedAt ?? result.generatedAt} />
-            {" · saved locally"}
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone={result.tier.charAt(0) === "A" ? "go" : result.tier.charAt(0) === "D" ? "stop" : "warn"}>
-            Tier {result.tier}
-          </Badge>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={onReset}
-          >
-            New patient
-          </Button>
-        </div>
-      </div>
-
+  const routingContent = (
+    <div className="space-y-5">
       {banner && (
         <Card className={`border ${banner.className}`} padding="md">
           <div className="flex items-start gap-3">
@@ -2347,7 +2512,11 @@ function Results({
 
       {result.patientLocation && orderedCandidates.some((c) => c.location.lat) && (
         <div className="overflow-hidden rounded-card border border-ink-100 shadow-card">
-          <RouteMap patient={result.patientLocation} candidates={orderedCandidates} />
+          <RouteMap
+            patient={result.patientLocation}
+            candidates={orderedCandidates}
+            stagedTransfer={result.stagedTransfer}
+          />
         </div>
       )}
 
@@ -2357,8 +2526,6 @@ function Results({
             <SectionLabel>Backup options</SectionLabel>
             <span className="text-[11px] text-ink-400">{backups.length} more ranked</span>
           </div>
-          {/* Spec §4 required caveat, rendered once for the whole backup
-              list so each compact card stays readable. */}
           {backups.some((b) => (b.transportBreakdown?.airMinutes ?? null) !== null || b.transportMode === "air") && (
             <AirModeCaveat className="-mt-1" />
           )}
@@ -2383,6 +2550,54 @@ function Results({
           No candidates returned. Pipeline degraded to {result.tier}.
         </Card>
       )}
+    </div>
+  );
+
+  return (
+    <div id="triaggent-results" className="space-y-5 scroll-mt-8">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <SectionLabel tone="accent">Recommendation</SectionLabel>
+          <h2 className="mt-1 font-display text-[22px] font-semibold tracking-tight text-ink-900 md:text-[26px]">
+            {abaNotMet ? "Ranked burn centers — courtesy" : "Ranked burn centers"}
+          </h2>
+          {abaMet && aba && aba.triggers.length > 0 && (
+            <div className="mt-1 text-[12px] text-ink-500">
+              Meets ABA criteria: <span className="text-ink-700">{aba.triggers.join(", ")}</span>
+            </div>
+          )}
+          <div className="mt-1 text-[11px] text-ink-400">
+            Case <span className="font-mono text-ink-600">{result.caseId.slice(0, 8)}</span>
+            {" · generated "}
+            <CachedAgo iso={cachedAt ?? result.generatedAt} />
+            {" · saved locally"}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge tone={result.tier.charAt(0) === "A" ? "go" : result.tier.charAt(0) === "D" ? "stop" : "warn"}>
+            Tier {result.tier}
+          </Badge>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onReset}
+          >
+            New patient
+          </Button>
+        </div>
+      </div>
+
+      <TriageCommandTabs
+        caseId={result.caseId}
+        triage={triage}
+        triageLoading={triageLoading}
+        triageError={triageError}
+        burnDecision={result.burnDecision}
+        stagedTransfer={result.stagedTransfer}
+        routingContent={routingContent}
+        confirmedHospitalId={confirmedHospitalId}
+      />
 
       {confirmedHospitalId && !transferred && (
         <Card className="border-go-200 bg-go-50/60" padding="md">
@@ -2919,16 +3134,18 @@ function TransportStat({
       {mode === "ground" && breakdown?.routingSource && (
         <span
           className={`text-[10px] font-bold uppercase tracking-eyebrow ${
-            breakdown.routingSource === "OSRM"
+            breakdown.routingSource === "AWS Location" || breakdown.routingSource === "OSRM"
               ? recommended
                 ? "text-emergency-600/80"
                 : "text-ink-500"
               : "text-warn-700"
           }`}
           title={
-            breakdown.routingSource === "OSRM"
-              ? "Routed live via OSRM"
-              : "OSRM unreachable — great-circle haversine fallback"
+            breakdown.routingSource === "AWS Location"
+              ? "Routed live via Amazon Location Service"
+              : breakdown.routingSource === "OSRM"
+                ? "Routed live via OSRM"
+                : "Road router unreachable — great-circle haversine fallback"
           }
         >
           Source: {breakdown.routingSource}
@@ -3004,7 +3221,7 @@ function TransportBreakdownTooltip({
             }
           />
           <div className="mt-2 border-t border-ink-100 pt-2 text-[11px] text-ink-500">
-            Source: OSRM.
+            Source: {breakdown?.routingSource ?? "AWS Location / OSRM"}.
           </div>
         </dl>
       ) : (

@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./types": "./src/types.ts",
     "./claude": "./src/claude.ts",
+    "./granite": "./src/granite.ts",
     "./supabase": "./src/supabase.ts",
     "./edge-cache.json": "./src/edge-cache.json",
     "./zip-centroids.json": "./src/zip-centroids.json",

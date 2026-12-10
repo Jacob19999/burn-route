@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseService } from "@triaggent/shared";
+import { hasSupabaseServiceConfig } from "@triaggent/capability-registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +12,18 @@ export const dynamic = "force-dynamic";
 export async function POST(_req: Request, { params }: { params: { id: string } }) {
   const caseId = params.id;
   if (!caseId) return NextResponse.json({ error: "missing case id" }, { status: 400 });
+  if (!hasSupabaseServiceConfig()) {
+    return NextResponse.json({
+      ok: true,
+      mode: "local_demo",
+      case: {
+        id: caseId,
+        status: "transferred",
+        transferred_at: new Date().toISOString(),
+      },
+    });
+  }
+
   const db = supabaseService();
   const { data, error } = await db
     .from("cases")

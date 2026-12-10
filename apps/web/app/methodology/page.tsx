@@ -330,7 +330,47 @@ export default function MethodologyPage() {
         </Card>
       </section>
 
-      {/* 5. Disclaimer */}
+      {/* 5. Verified Clinical RAG & GV100 Protocol Graph */}
+      <section className="mx-auto mt-20 max-w-5xl px-4 md:px-8">
+        <SectionLabel tone="accent">05 — Verified Clinical RAG &amp; Safety Architecture</SectionLabel>
+        <h2 className="mt-2 font-display text-[26px] font-semibold tracking-tight text-ink-900 md:text-[32px]">
+          IBM Docling, Qwen3-8B, 3× GV100 Graph &amp; Flightline Verification Gate
+        </h2>
+        <p className="mt-3 max-w-3xl text-[15px] leading-relaxed text-ink-500">
+          Beyond transfer ranking, Triaggent runs an offline-indexed, SHA-256-audited clinical
+          retrieval and fail-closed claim verification pipeline built for FDA 21st Century Cures Act
+          §3060 Non-Device CDS transparency:
+        </p>
+        <div className="mt-6 grid gap-4 md:grid-cols-2">
+          <Card padding="md">
+            <SectionLabel>Corpus &amp; Dual Embeddings</SectionLabel>
+            <h3 className="mt-2 font-display text-[17px] font-semibold text-ink-900">
+              103 Authoritative Documents (IBM Docling + JATS/HTML)
+            </h3>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-ink-600">
+              4,616 exact-offset passages (479,032 words) spanning ABA Referral Guidelines, U.S. DoD JTS
+              Burn/Inhalation/Airway/PFC CPGs, MDH Burn Surge Orders, HHS CHEMM chemical decon
+              protocols, CMS EMTALA Appendix V, Minnesota Statutes §144.604/144.606, and peer-reviewed
+              burn literature — cross-linked via FP16 <span className="font-mono">Qwen3-Embedding-8B</span>{" "}
+              semantic neighbors and BM25 hybrid RRF retrieval.
+            </p>
+          </Card>
+          <Card padding="md">
+            <SectionLabel>GV100 Clinical Graph &amp; Verification Gate</SectionLabel>
+            <h3 className="mt-2 font-display text-[17px] font-semibold text-ink-900">
+              6,896 Nodes · 5,058 Verbatim-Verified Edges
+            </h3>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-ink-600">
+              Extracted across 3× NVIDIA Quadro GV100 32GB GPUs with grammar-constrained JSON and
+              exact-span offset auditing (rejecting 211 ungrounded triples). Every IBM Granite draft
+              claim and AST-replayed fluid resuscitation calculation passes deterministic safety guards
+              and isolated quote verification — or is withheld from clinical display.
+            </p>
+          </Card>
+        </div>
+      </section>
+
+      {/* 6. Disclaimer */}
       <section className="mx-auto mt-20 max-w-5xl px-4 md:px-8">
         <Card padding="lg" className="border-warn-100 bg-warn-50/40">
           <div className="flex items-start gap-3">

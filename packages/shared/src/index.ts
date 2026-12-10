@@ -20,6 +20,13 @@ export {
   type AirRecommendationVerdict,
 } from "./air-state.js";
 export { claudeClient, CLAUDE_MODEL, CLAUDE_MODEL_FAST } from "./claude.js";
+export {
+  graniteChat,
+  hasGraniteKey,
+  GRANITE_MODELS,
+  type GraniteChatOptions,
+  type GraniteChatResult,
+} from "./granite.js";
 export { supabaseAnon, supabaseService } from "./supabase.js";
 export {
   resolveLocation,

@@ -1,6 +1,7 @@
 import type { CapabilityQuery, CapabilityRegistry } from "@triaggent/routing-engine";
 import type { CapabilityTag } from "@triaggent/shared";
 import { supabaseService } from "@triaggent/shared";
+import { findOfflineWithinRadius, getOfflineHospitalMetadata, OFFLINE_MN_HOSPITALS } from "./mn-fallback.js";
 
 const MILES_TO_METERS = 1609.344;
 
@@ -13,6 +14,13 @@ interface RpcRow {
   lng: number;
   distance_meters: number;
   capabilities: string[] | null;
+}
+
+export function hasSupabaseServiceConfig(): boolean {
+  return Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
+      process.env.SUPABASE_SERVICE_ROLE_KEY?.trim(),
+  );
 }
 
 export function supabaseCapabilityRegistry(): CapabilityRegistry {
@@ -45,12 +53,34 @@ export function supabaseCapabilityRegistry(): CapabilityRegistry {
           location: { lat: r.lat, lng: r.lng },
           city: r.city ?? undefined,
           state: r.state ?? undefined,
-          capabilities: ((r.capabilities ?? []) as CapabilityTag[]),
+          capabilities: (r.capabilities ?? []) as CapabilityTag[],
           distanceMiles: r.distance_meters / MILES_TO_METERS,
         }));
     },
   };
 }
 
+/**
+ * Resilient capability registry: uses live Supabase PostGIS RPC when configured,
+ * otherwise falls back transparently to the offline Minnesota burn & trauma registry
+ * (never throwing missing-env errors in standalone challenge demos).
+ */
+export function resilientCapabilityRegistry(): CapabilityRegistry {
+  return {
+    async findWithinRadius(q: CapabilityQuery) {
+      if (hasSupabaseServiceConfig()) {
+        try {
+          const rows = await supabaseCapabilityRegistry().findWithinRadius(q);
+          if (rows.length > 0) return rows;
+        } catch {
+          // Fall through cleanly to offline MN registry if Supabase is unreachable.
+        }
+      }
+      return findOfflineWithinRadius(q);
+    },
+  };
+}
+
 export { edgeCacheProvider } from "./edge-cache.js";
+export { findOfflineWithinRadius, getOfflineHospitalMetadata, OFFLINE_MN_HOSPITALS };
 export type { CapabilityQuery, CapabilityRegistry };
